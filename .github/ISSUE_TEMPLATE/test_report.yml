@@ -1,0 +1,53 @@
+name: Test report (I own a Suncomm O2 Pro / IPQ5018 device)
+description: Share results from your own router — read-only checks, RAM tests or stock facts.
+title: "[test] <device / what you tested>"
+labels: ["test-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing! **Never post** IMEI, ICCID, IMSI, Wi-Fi passwords, full MAC addresses,
+        public IP/IPv6 addresses, VPN keys or serial numbers. Mask them like `58:48:xx:xx:xx:xx`.
+        This project is **experimental**: there is no flashable firmware yet.
+  - type: input
+    id: device
+    attributes:
+      label: Device and board
+      description: Model, board string (`cat /proc/device-tree/model`) and stock firmware version
+      placeholder: "Suncomm O2 Pro, IPQ5018/AP-MP03.5-C1, stock 3.4.2 (2024-11-21)"
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What did you test?
+      options:
+        - Read-only facts from stock (no changes)
+        - Flash backup / checksum check
+        - RAM test of OpenWrt (nothing installed)
+        - Hardware (UART, PCB photos, chip markings)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What you did
+      description: Commands or steps, in order.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Result
+      description: Output or logs (mask private values). Paste long logs as a file.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed IMEI/ICCID/IMSI, passwords, full MAC and public IP addresses from this report.
+          required: true

@@ -1,0 +1,12 @@
+#!/bin/sh /etc/rc.common
+# Plan C nss1 (2026-12-07): keep the RM520N (PCI 17cb:0308) out of runtime suspend from boot. On the NSS image
+# ModemManager starts later (~31 s); at ~62 s the MHI runtime suspend failed ("Did not enter M3 state ... failed to
+# suspend device: -5") in the middle of MM's MBIM init -> "Transaction timed out", "modem is unusable", no data.
+# The main image only did this at wwan ifup (99-suncomm-wwan-rps), which never came here. Stock never suspends it.
+START=11
+start() {
+	for d in /sys/bus/pci/devices/*; do
+		[ "$(cat $d/vendor 2>/dev/null)" = 0x17cb ] && [ "$(cat $d/device 2>/dev/null)" = 0x0308 ] && \
+			echo on > $d/power/control && logger -t suncomm-modem "modem runtime PM off at boot ($(basename $d))"
+	done
+}

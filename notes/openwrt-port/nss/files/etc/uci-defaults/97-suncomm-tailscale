@@ -1,0 +1,27 @@
+#!/bin/sh
+# Tailscale on OpenWrt (owner 2026-12-08: "add tailscale"). The node identity /etc/tailscale/tailscaled.state comes from
+# the private first-boot set (same node suncomm-o2 as on stock: its saved prefs advertise 192.168.100.0/24).
+# Here only the network/firewall side (no secrets): interface tailscale0 in its own zone, LAN <-> Tailscale allowed,
+# router itself reachable (SSH/web) from the tailnet. Kept across sysupgrade.
+[ -f /etc/tailscale/tailscaled.state ] && chmod 600 /etc/tailscale/tailscaled.state
+uci -q get network.tailscale >/dev/null || {
+	uci set network.tailscale=interface
+	uci set network.tailscale.proto='none'
+	uci set network.tailscale.device='tailscale0'
+	uci commit network
+}
+uci -q get firewall.tailscale >/dev/null || {
+	uci set firewall.tailscale=zone
+	uci set firewall.tailscale.name='tailscale'
+	uci set firewall.tailscale.input='ACCEPT'
+	uci set firewall.tailscale.output='ACCEPT'
+	uci set firewall.tailscale.forward='ACCEPT'
+	uci set firewall.tailscale.masq='1'
+	uci set firewall.tailscale.mtu_fix='1'
+	uci add_list firewall.tailscale.network='tailscale'
+	uci set firewall.ts_lan=forwarding; uci set firewall.ts_lan.src='tailscale'; uci set firewall.ts_lan.dest='lan'
+	uci set firewall.lan_ts=forwarding; uci set firewall.lan_ts.src='lan'; uci set firewall.lan_ts.dest='tailscale'
+	uci commit firewall
+}
+grep -q '^/etc/tailscale/' /etc/sysupgrade.conf 2>/dev/null || echo '/etc/tailscale/' >> /etc/sysupgrade.conf
+exit 0

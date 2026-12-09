@@ -1,0 +1,1 @@
+# DR6 only: makes suncomm-diag start /usr/sbin/suncomm-loadtest once data works, then return to stock. REMOVE before a real install.

@@ -1,0 +1,2 @@
+# Plan C test image: suncomm-diag load-test mode = back to stock at 35 min uptime whatever happens
+# (if Wi-Fi does not come up on the NSS image, the PC cannot reach the router to switch it back).

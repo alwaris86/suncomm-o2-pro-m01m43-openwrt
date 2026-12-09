@@ -1,0 +1,225 @@
+<title>Suncomm O2 Pro (M01M43) Port Report</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a status write-up for one owner, calm and exact
+   IDEA an engineering datasheet for one device: title strip, exact panels, a route to install
+   PICTURE the project route (6 stations, where we stand) + per-section readiness bars
+   COLOUR white ground, black ink, cobalt #1240e0 lead, pale cobalt zones, amber for "waiting", green for done
+   TYPE Space Grotesk 600 display + Inter text
+   LAYOUT title strip; route full width; tally beside the "short answer" on laptop, stacked on phone */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0a0d18);--ink:light-dark(#0d1020,#e8ebf5);--mute:light-dark(#4a5170,#a3aac4);--co:light-dark(#1240e0,#7c9bff);--zone:light-dark(#eef2ff,#141a31);--line:light-dark(#cdd5f3,#2a3257);--ok:light-dark(#137a3d,#5fd08d);--wait:light-dark(#a35a00,#f0b45a);--strip:light-dark(#1240e0,#1a2a73)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 Inter,system-ui,sans-serif;margin:0;overflow-x:clip}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1180px;margin:0 auto}
+h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;line-height:1.1;margin:0}
+.strip{background:var(--strip);color:#fff;margin-top:calc(-1*env(safe-area-inset-top,0px));padding-top:calc(env(safe-area-inset-top,0px) + clamp(28px,4vw,52px))}
+.strip h1{font-size:clamp(32px,4.6vw,50px);font-weight:600}
+.strip p{margin:.7em 0 0;max-width:62ch;color:#dfe6ff;font-size:17px}
+.strip .meta{margin-top:1.2em;font-size:14px;color:#c4d0ff}
+h2{font-size:clamp(22px,2.4vw,28px);font-weight:600;margin-bottom:.6em}
+h3{font-size:18px;font-weight:600;margin-bottom:.4em}
+p{margin:0 0 .8em;max-width:70ch}
+.route{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:0;margin-top:6px}
+.st{position:relative;padding:44px 10px 0 0}
+.st::before{content:"";position:absolute;left:0;right:0;top:15px;height:6px;background:var(--line)}
+.st.done::before{background:var(--co)}
+.st:last-child::before{right:auto;width:22px}
+.dot{position:absolute;left:0;top:6px;width:24px;height:24px;border-radius:50%;background:var(--bg);border:4px solid var(--line)}
+.done .dot{background:var(--co);border-color:var(--co)}
+.now .dot{border-color:var(--wait);background:var(--bg);box-shadow:0 0 0 5px color-mix(in srgb,var(--wait) 25%,transparent)}
+.st b{display:block;font-family:"Space Grotesk",sans-serif;font-size:16px;line-height:1.25}
+.st span{display:block;font-size:13.5px;color:var(--mute);line-height:1.4;margin-top:4px}
+.now b{color:var(--wait)}
+.grid2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start}
+.panel{background:var(--zone);border:1px solid var(--line);border-radius:6px;padding:18px 20px}
+.tally .row{display:grid;grid-template-columns:9.5em minmax(0,1fr) 3.2em;gap:10px;align-items:center;font-size:14px;padding:5px 0}
+.bar{display:flex;height:14px;border-radius:3px;overflow:hidden;background:var(--bg);border:1px solid var(--line)}
+.bar i{display:block;height:100%}
+.bar .a{background:var(--co)}.bar .b{background:color-mix(in srgb,var(--co) 35%,var(--bg))}
+.tally .n{text-align:right;font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.key{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin-top:10px}
+.key i{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:5px}
+ul.tight{margin:0 0 .6em;padding-left:1.2em}ul.tight li{margin:.25em 0}
+.scroll{overflow-x:auto;margin-bottom:1em}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{font-family:"Space Grotesk",sans-serif;font-weight:600;font-size:14px;color:var(--mute);background:var(--zone)}
+td:first-child{font-weight:600;width:28%}
+.cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,3vw,44px)}
+ol{margin:0;padding-left:1.3em}ol li{margin:.4em 0}
+.find{counter-reset:f;list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 28px}
+.find li{border-top:3px solid var(--co);padding-top:10px}
+.find li b{font-family:"Space Grotesk",sans-serif}
+code{font-size:.92em;overflow-wrap:anywhere}
+a{color:var(--co)}
+.zone{background:var(--zone)}
+.foot{font-size:14px;color:var(--mute)}
+@media(max-width:760px){.grid2,.cols,.find{grid-template-columns:minmax(0,1fr)}.route{grid-template-columns:minmax(0,1fr)}.st{padding:0 0 18px 40px}.st::before{left:9px;right:auto;top:0;bottom:0;width:6px;height:auto}.st:last-child::before{display:none}.dot{top:0}}
+@media(max-width:600px){table{font-size:13.5px}th,td{padding:7px 5px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:3px 0;width:auto}.stack td::before{content:attr(data-l);display:block;font-size:12.5px;color:var(--mute);font-weight:600}}
+</style>
+
+<header class="band strip"><div class="wrap">
+<h1>Suncomm O2 Pro → OpenWrt</h1>
+<p>Nothing has been flashed, and no blocker has been found. The OpenWrt test images are built. A driver for the 2.5 Gbit/s WAN socket has been written and is in the next build. The next step is a RAM-only test, which needs the 3.3 V USB-serial adapter.</p>
+<div class="meta">Status 29 November 2026, evening · written for the owner · evidence in <code>notes/findings.md</code> and <code>notes/PREFLASH_CHECKLIST.md</code></div>
+</div></header>
+
+<section class="band"><div class="wrap">
+<h2>Where the project stands</h2>
+<div class="route" id="route"></div>
+</div></section>
+
+<section class="band zone"><div class="wrap grid2">
+<div>
+<h2>Short answer</h2>
+<ul class="tight">
+<li><b>The router runs exactly as before.</b> Every test only read from it or ran in its RAM. The one settings test (IPv6, with your OK) was fully undone.</li>
+<li><b>A full flash backup exists and was checked twice,</b> and you have copied it. A rescue kit (test images, stock firmware, guides) is also on drive C:.</li>
+<li><b>No blocker.</b> Secure boot is off, proven twice: by the fuse, and by the bootloader's own code, which takes the "unsigned" path.</li>
+<li><b>Two serious problems found.</b> The LAN switch chip is not supported by standard OpenWrt: <b>solved</b> with a tested fix. The WAN socket uses a separate 2.5 Gbit/s link that no driver supports: <b>driver written from the stock driver</b>, to be tested on the RAM boot.</li>
+<li><b>The serial connector was found:</b> J45, 3 pins, next to the main chip. Measure its pin order before connecting.</li>
+</ul>
+</div>
+<div class="panel tally">
+<h3>Pre-flash checklist, by section</h3>
+<div id="tally"></div>
+<div class="key"><span><i style="background:var(--co)"></i>done</span><span><i style="background:color-mix(in srgb,var(--co) 35%,var(--bg))"></i>partly / proven on paper</span><span><i style="background:var(--bg);border:1px solid var(--line)"></i>open</span></div>
+<p class="foot" style="margin-top:10px">Flashing waits until every row in A–F is done (your rule). Section E is the RAM test, so it opens on the UART day.</p>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>What the router is (confirmed facts)</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Part</th><th>Fact</th></tr></thead><tbody id="facts"></tbody></table></div>
+</div></section>
+
+<section class="band zone"><div class="wrap">
+<h2>The discoveries that changed the plan</h2>
+<ol class="find" id="finds"></ol>
+</div></section>
+
+<section class="band"><div class="wrap cols">
+<div>
+<h2>Test images (built, not used yet)</h2>
+<p>All are in <code>recon/openwrt_build_main/</code>, with a <code>SHA256SUMS</code> file next to each set. OpenWrt main, Linux 6.18.64.</p>
+<ul class="tight">
+<li><b>Build 2</b> (ready, 24.2 MB RAM-test image): switch fix, modem fix (952), Tailscale, TTL rule. A power-off brings back stock.</li>
+<li><b>1G fallback</b>: the same with a 1 Gbit/s switch link, used only if 2.5 Gbit/s fails.</li>
+<li><b>Build 3</b> (running): adds the WAN-socket driver (953), only LAN1/LAN2/WAN, LIGHT-button fix, light names.</li>
+<li><b>Build 4</b> (next): WAN speed-limit fix (954), a tool to read the 2.5G chip, and ModemManager for testing.</li>
+<li><b>factory.ubi / sysupgrade.bin</b>: for the real install later, not before the checklist is complete.</li>
+</ul>
+<p><b>Final image</b> (after the RAM test): your chosen features are prepared (about +6 MB): SQM, modem page, auto-reconnect, encrypted DNS, data use per device, graphs, HTTPS login, ad blocking. The modem page must be set to "5G only", otherwise it would reset the modem to "any".</p>
+</div>
+<div>
+<h2>Still unknown until the UART day</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Question</th><th>How we answer it</th></tr></thead><tbody id="unknown"></tbody></table></div>
+</div>
+</div></section>
+
+<section class="band zone"><div class="wrap cols">
+<div>
+<h2>Your jobs</h2>
+<ol>
+<li>Confirm the <code>mtd_backup</code> copy is in <b>two</b> places (USB stick + cloud).</li>
+<li>Optional photos: the chip under the small white pad next to crystal <b>X2</b> (likely the 2.5G chip), and a close-up of <b>J45</b>.</li>
+<li>When the adapter arrives: tell me. The guide is ready: <code>notes/tools/uart_day.md</code>. First step is measuring J45 with a multimeter.</li>
+</ol>
+<h3 style="margin-top:1em">Already decided by you</h3>
+<ul class="tight">
+<li>DMZ: dropped (not used).</li>
+<li>TTL 64: kept, now also for IPv6.</li>
+<li>ASUS on LAN1/LAN2 until the WAN driver works; WAN driver is a must.</li>
+<li>5G light: blue at −105 dBm or stronger with good quality (SINR ≥ 10), else orange.</li>
+<li>Features for the final image (list above).</li>
+</ul>
+</div>
+<div>
+<h2>Your decisions (no rush)</h2>
+<ol>
+<li>Buy a cheap <b>SPI programmer + clip</b> as insurance for the boot chip? (recommended)</li>
+<li>Do the <b>slot-switch rehearsal</b> with two stock firmwares first? (needs you present)</li>
+<li>IPv6 order on OpenWrt: try the new "operator block on the LAN" method first, then relay, then NAT66? (recommended)</li>
+<li>A new strong admin password, and the list of devices with fixed IPs.</li>
+</ol>
+</div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Risks and how they are handled</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Risk</th><th>Handling</th></tr></thead><tbody id="risks"></tbody></table></div>
+<h2 style="margin-top:1.2em">Unfinished or postponed jobs</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Job</th><th>Why not finished</th><th>Next try</th></tr></thead><tbody id="kiv"></tbody></table></div>
+<p class="foot">Every partial or failed job is tracked in <code>notes/unfinished_jobs.md</code>. Secrets (WiFi password, IMEI, ICCID, VPN identities, identity-partition contents) stay in the local folder and are not on this page.</p>
+</div></section>
+
+<script>
+{
+const route=[
+["done","Recon","Hardware, software, modem, WiFi, sockets, lights, buttons, board photos"],
+["done","Full backup","mtd0–17 saved, checked twice, copied by you"],
+["done","Images built","Switch + modem fixes, Tailscale, TTL; WAN driver in build 3"],
+["now","UART RAM test","Waiting for the 3.3 V adapter; nothing is written"],
+["","Slot rehearsal","Optional: stock 3.4.2 ↔ 1.5.2, with your yes"],
+["","Install slot A","Stock stays in slot B as fallback"]];
+document.getElementById('route').innerHTML=route.map(r=>`<div class="st ${r[0]}"><i class="dot"></i><b>${r[1]}</b><span>${r[2]}</span></div>`).join('');
+const tally=[["A. Backups",7,1,1],["B. Hardware access",4,0,2],["C. Boot chain",5,3,2],["D. Image + DTS",13,4,0],["E. RAM test",0,1,17],["F. Install steps",0,1,4],["H. Settings",10,0,2],["I. Modem / radio",3,0,2],["J. Image checks",2,0,3],["K. On the day",0,0,5]];
+document.getElementById('tally').innerHTML=tally.map(([n,a,b,c])=>{const t=a+b+c;return `<div class="row"><span>${n}</span><span class="bar"><i class="a" style="width:${a/t*100}%"></i><i class="b" style="width:${b/t*100}%"></i></span><span class="n">${a}/${t}</span></div>`}).join('');
+const facts=[
+["Main chip","Qualcomm IPQ5018, 2 cores at 1.0 GHz, 512 MB RAM. Board M01M43 V1.2, type AP-MP03.5-C1 (same as GL.iNet B3000 and Yuncore AX830). Very likely made by AlwayLink (same design signs as their M01K43)"],
+["Flash","4 MB NOR for the boot chain (no spare copy) + 128 MB GigaDevice NAND with two firmware slots: A (old stock 1.5.2) and B (stock 3.4.2, active)"],
+["Bootloader","U-Boot 2016.01, full build, 1-second key stop, secure boot off, can start a 64-bit kernel, accepts images up to 64 MB"],
+["Sockets (back)","LIGHT button, LAN2 (switch port 0), LAN1 (switch port 1), WAN (2.5 Gbit/s via a separate Realtek chip at address 6), 12 V. Your ASUS router is on WAN"],
+["LAN switch","Realtek RTL8367SC marking (family D, chip ID 0x6642), linked to the main chip at 2.5 Gbit/s"],
+["Front panel","MESH button, power, WiFi, 4G and 5G lights; 5G logo on top. Pins: 5G 24/28, 4G 46/45, WiFi 30/31, logo 40/44"],
+["Buttons","Side Reset = pin 38, front MESH = pin 29, back LIGHT = pin 23 (toggles the logo light; your press test)"],
+["WiFi","2.4 GHz built into the IPQ5018 + 5 GHz QCN6122. Stock: 5 GHz on channel 128 (radar-check channel), 160 MHz wide"],
+["5G modem","Quectel RM520N-GL on PCIe and USB, firmware R01A06. Locked to 5G only (your choice, kept; stored inside the modem)"],
+["Network","Yes, 5G SA, n78 + n28. The operator moves the router between two n78 carriers (normal load-balancing). Private carrier address (CGNAT)"],
+["Signal","RSRP −101 to −105 dBm, SINR 17–21 dB. A 24-hour log (day + night) is running"],
+["Speed / CPU","Downloads 160–210 Mbit/s; router CPU peak only 15–21 % (stock uses Qualcomm hardware acceleration)"],
+["Temperature","Router 58–67 °C, modem 53–57 °C. First thermal limit 70 °C"],
+["Open ports","Only SSH (22), DNS (53) and web (80). A full scan of all 65,535 ports found nothing hidden"],
+["Stock security","Old base (2015–2016, kernel 4.4), many known CVEs, old SSH ciphers, plus a vendor remote-command service (switched off on your router; gone in OpenWrt)"]];
+const fill=(id,rows,heads)=>document.getElementById(id).innerHTML=rows.map(r=>'<tr>'+r.map((c,i)=>`<td data-l="${heads[i]}">${c}</td>`).join('')+'</tr>').join('');
+fill('facts',facts,["Part","Fact"]);
+const finds=[
+["The switch is a newer chip.","Standard OpenWrt rejects it. Patches from the kuncy7 fork (tested on the sister board TP-Link EX511 v2) are in our kernel."],
+["The WAN socket is 2.5 Gbit/s on a second switch lane.","No driver supported it. I wrote patches 953/954 by reading the stock driver: same setup as the first lane, three differences. Compiled; RAM test next."],
+["The modem needed a fix too.","It reports Qualcomm IDs, so OpenWrt picked the wrong profile and had no PCIe data path. Fixed with patch 952."],
+["The bootloader was read.","It checks the security fuse (off → unsigned OK). Its network recovery only runs when typed on the console: never type bootrecovery."],
+["The LIGHT button would have killed WiFi.","Stock calls it rfkill, which means WiFi off in OpenWrt. Changed to a neutral code; it toggles the logo light like stock."],
+["IPv6 needs a different method.","On stock, devices got addresses but no traffic. The simplest fix for OpenWrt: put the operator's /64 block directly on the LAN."],
+["TTL / hop-limit 64 kept.","Stock only did IPv4. OpenWrt will do IPv4 and IPv6 (your choice)."],
+["Lights decoded.","Stock shows 5G blue only at −89 dBm; for you that is almost always orange. Your new rule: blue at −105 dBm with good quality."]];
+document.getElementById('finds').innerHTML=finds.map(f=>`<li><b>${f[0]}</b> ${f[1]}</li>`).join('');
+fill('unknown',[
+["Does this U-Boot really start our 64-bit kernel?","The code is present; the RAM boot proves it"],
+["Does the CPU link run at 2.5 Gbit/s?","RAM boot; else the 1G image"],
+["Does the WAN socket link with the new driver?","RAM boot with the ASUS cable in WAN; else ASUS on LAN1/LAN2"],
+["Which exact 2.5G chip (RTL8226B or RTL8221B)?","Read its ID at address 6 on the RAM boot (tool in build 4)"],
+["Switch reset pin: 39 or 33?","Small marker test in the RAM boot (not needed for normal use)"],
+["Modem page (ModemManager) on this modem","RAM boot (build 4) or first boot of the final image"],
+["WiFi, radar channel, buttons, lights","RAM-boot tests E7–E8"]],["Question","How"]);
+fill('risks',[
+["Damaging the boot chip (NOR)","Never written. Only the inactive NAND slot and the one-byte slot table, each with your yes. A full NOR image for a programmer exists"],
+["Losing WiFi calibration / identity","ART and ledeinfo backed up separately; OpenWrt only reads them"],
+["OpenWrt does not boot","Stock 3.4.2 stays in slot B; switch back via U-Boot over UART (adapter required before any flash)"],
+["Switch fails at 2.5 Gbit/s","1 Gbit/s fallback image ready"],
+["WAN socket does not work","ASUS on LAN1/LAN2 meanwhile; driver tested and fixed on the RAM boot"],
+["Wrong UART wiring","Measure J45 first; 3.3 V adapter only; never connect VCC"],
+["Modem lock undone by the modem page","allowedmode 5g is written into the final-image plan"],
+["Power cut during a write","Stable power required; slot table written one copy at a time and checked after each"]],["Risk","Handling"]);
+fill('kiv',[
+["WAN socket driver","Written and compiled; needs the router","RAM boot"],
+["J45 pin order","Needs a multimeter + you","Adapter day"],
+["cve-bin-tool full scan","Needs more memory than the PC can safely give","With you present; CVE data already exists"],
+["WiFi neighbour scan","A scan on stock can drop clients","On OpenWrt"],
+["Switch reset pin / Reset + MESH press test","Need a write or factory-reset risk on stock","RAM boot"],
+["24-hour signal log","Running now","Results tomorrow"]],["Job","Why","Next"]);
+}
+</script>

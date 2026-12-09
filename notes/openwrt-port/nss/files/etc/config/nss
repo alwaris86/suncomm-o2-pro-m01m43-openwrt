@@ -1,0 +1,12 @@
+# Plan C: preset so /etc/uci-defaults/99-nss-topology leaves the board alone (it exits when topology is set).
+# Suncomm O2 = the TP-Link EX511 v2 route (README.ipq50xx.md): RTL8367 family D with realtek,headerless-cpu-port
+# (our patch 956), rtl8365mb stays bound, eth0 = GMAC1 (39d00000, 2500base-x) carries plain frames, br-lan on eth0.
+config nss 'general'
+	option enabled '1'
+	option topology 'lan-trunk'
+	option wifi_offload '1'
+	option fw_logbuf '256'
+	option fw_mask '0x2'
+	option trunk 'eth0'
+	option trunk_if '1'
+	option fabric 'none'

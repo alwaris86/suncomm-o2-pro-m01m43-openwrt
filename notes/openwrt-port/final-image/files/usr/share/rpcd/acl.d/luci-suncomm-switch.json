@@ -1,0 +1,17 @@
+{
+	"luci-suncomm-switch": {
+		"description": "Suncomm O2 Pro: show which firmware starts next, and switch to Suncomm (sets one U-Boot setting)",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/sbin/suncomm-switch status": [ "exec" ]
+			}
+		},
+		"write": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/sbin/suncomm-switch stock": [ "exec" ]
+			}
+		}
+	}
+}

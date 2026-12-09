@@ -1,0 +1,4 @@
+# Re-apply the Speed tuning settings after the modem link comes up (runs after 98-nss-wwan-gro / 99-suncomm-wwan-rps).
+[ "$ACTION" = ifup ] || exit 0
+case "$INTERFACE" in wwan|wwan_4|wwan_6) ;; *) exit 0;; esac
+( sleep 8; /etc/init.d/suncomm-tune reload ) </dev/null >/dev/null 2>&1 &

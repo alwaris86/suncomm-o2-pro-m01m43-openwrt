@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security or privacy problem
+    url: https://github.com/alwaris86/suncomm-o2-pro-m01m43-openwrt/blob/main/SECURITY.md
+    about: Found leaked private data or a dangerous instruction? Please read the security policy first.
+  - name: OpenWrt forum — IPQ5018 devices
+    url: https://forum.openwrt.org/
+    about: General OpenWrt questions are best asked in the OpenWrt forum.

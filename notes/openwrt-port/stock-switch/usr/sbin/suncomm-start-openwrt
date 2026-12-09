@@ -1,0 +1,64 @@
+#!/bin/sh
+# Suncomm O2 Pro firmware switch, SUNCOMM (stock 3.4.2) side (the owner 2026-12-05): "Start OpenWrt".
+#   suncomm-start-openwrt check   read-only: is OpenWrt installed in slot A, and what starts next
+#   suncomm-start-openwrt go      write the install settings block (env_install_v2) back to 0:APPSBLENV
+#                                 -> next start = OpenWrt (fb_count 0, no fb_fell). Restart separately.
+# Same guarded write as every rehearsal (CLAUDE.md rule 5 exception: only 0:APPSBLENV, by name + size + md5, read-back).
+# Neither firmware half is written. If OpenWrt then fails to start, 3 starts return to Suncomm by themselves.
+D=/etc/suncomm-switch
+ENV=$D/env_install_v2.bin
+ENV_MD5=7fdf75893e85cb8dba9a99e3e75e5f79
+
+fail() { echo "NOT DONE: $*"; exit 1; }
+
+nextboot() {   # reads the settings block only
+	f=$(tr '\000' '\n' < /dev/mtd10ro | grep '^fb_fell=' | head -1)
+	if ! tr '\000' '\n' < /dev/mtd10ro | grep -q '^fb_owrt='; then echo "next=suncomm (no OpenWrt start settings)"
+	elif [ "$f" = fb_fell=yes ]; then echo "next=suncomm (fb_fell=yes)"
+	else echo "next=openwrt"; fi
+}
+
+guards() {
+	[ "$(uname -r)" = 4.4.60 ] || fail "not running on Suncomm 3.4.2"
+	[ "$(cat /sys/class/mtd/mtd10/name)" = 0:APPSBLENV ] || fail "mtd10 is not 0:APPSBLENV"
+	[ "$(cat /sys/class/mtd/mtd10/size)" = 65536 ] || fail "0:APPSBLENV size is not 65536"
+	[ "$(cat /sys/class/mtd/mtd16/name)" = rootfs_1 ] || fail "mtd16 is not rootfs_1"
+	[ "$(cat /sys/class/mtd/mtd16/offset)" = 524288 ] || fail "slot A offset is not 0x80000"
+	[ "$(cat /sys/class/ubi/ubi0/mtd_num)" = 17 ] || fail "Suncomm is not running from slot B"
+	[ -f "$ENV" ] && [ "$(md5sum < $ENV | cut -d' ' -f1)" = $ENV_MD5 ] || fail "settings block missing or changed ($ENV)"
+}
+
+openwrt_present() {   # attach slot A, check the volume names (+ kernel fingerprint if recorded at install), detach
+	[ -e /sys/class/ubi/ubi1 ] && fail "slot A is already attached (ubi1) - try again after a restart"
+	ubiattach -m 16 -d 1 >/dev/null 2>&1 || fail "cannot read slot A"
+	names=$(cat /sys/class/ubi/ubi1_*/name 2>/dev/null | tr '\n' ' ')
+	ok=1
+	case " $names" in *" kernel "*) ;; *) ok=0 ;; esac
+	case " $names" in *" rootfs "*) ;; *) ok=0 ;; esac     # OpenWrt; Suncomm uses "ubi_rootfs"
+	if [ $ok = 1 ] && [ -f $D/openwrt_kernel.sha256 ]; then
+		read size sha < $D/openwrt_kernel.sha256
+		[ "$(head -c "$size" /dev/ubi1_0 | sha256sum | cut -d' ' -f1)" = "$sha" ] || ok=2
+	fi
+	ubidetach -d 1 >/dev/null 2>&1
+	[ $ok = 2 ] && fail "OpenWrt in slot A is not the installed one (kernel fingerprint differs)"
+	[ $ok = 1 ] || fail "OpenWrt not found in slot A (volumes: $names)"
+}
+
+case "$1" in
+check)
+	nextboot
+	guards; openwrt_present
+	echo "OpenWrt is installed in slot A: ready"
+	;;
+go)
+	guards; openwrt_present
+	mtd write "$ENV" /dev/mtd10 >/dev/null 2>&1 || fail "mtd write failed (rc $?)"
+	sync
+	[ "$(md5sum < /dev/mtd10ro | cut -d' ' -f1)" = $ENV_MD5 ] || fail "read-back does not match - DO NOT restart; ask for help"
+	logger -t suncomm-switch "next start = OpenWrt (env_install_v2 written, read-back ok)"
+	echo "OK: next start = OpenWrt"
+	;;
+*)
+	echo "usage: suncomm-start-openwrt check | go"; exit 2
+	;;
+esac

@@ -1,0 +1,18 @@
+# Suncomm O2 Pro (T14, run 27): spread wwan0 receive processing over both CPU cores (RPS mask 3 = cpu0+cpu1: 114.7 Mbit/s vs
+# 104-107 with OpenWrt's packet-steering choice of one core). Runs after the modem link comes up.
+[ "$ACTION" = ifup ] || exit 0
+[ "$INTERFACE" = wwan ] || [ "$INTERFACE" = wwan_4 ] || [ "$INTERFACE" = wwan_6 ] || exit 0
+( sleep 3
+  # wwan0 (MBIM, main image) or the plan-B links ($DEVICE from netifd on top of mhi_hwip0)
+  for q in /sys/class/net/wwan0/queues/rx-*/rps_cpus /sys/class/net/mhi_hwip0/queues/rx-*/rps_cpus ${DEVICE:+/sys/class/net/$DEVICE/queues/rx-*/rps_cpus}; do [ -w "$q" ] && echo 1 > "$q"; done
+  # phone4 2026-12-06: RPS = cpu0 ONLY (modem IRQs stay on cpu1): cpu1 receives, cpu0 forwards/NAT/Wi-Fi.
+  # Owner phone Speedtest 254 -> 320 Mbit/s (Wi-Fi), via ASUS 410-459; both cores ~92 % = balanced. (Mask 3 was T14 run 27.)
+  # T21 / DR10: keep the modem link awake like stock (no runtime suspend = no MHI M0<->M3 cycling). DR10 freeze
+  # (2026-12-05): 13 M3 entries before it, then both data rings (ch 100/101) stopped moving until the R2 rebind.
+  # Stock QSDK pcie_mhi never runtime-suspends the modem. Cost: slightly more power at idle.
+  for d in /sys/bus/pci/devices/*; do
+	[ "$(cat $d/vendor 2>/dev/null)" = 0x17cb ] && [ "$(cat $d/device 2>/dev/null)" = 0x0308 ] && echo on > $d/power/control 2>/dev/null
+  done
+  # T21: modem (MHI/PCIe) interrupts to cpu1 - in dress rehearsal 3 all IRQs and 46 % softirq sat on cpu0, cpu1 idle
+  for i in $(grep -iE 'mhi|pcie|msi' /proc/interrupts | cut -d: -f1 | tr -d ' '); do echo 2 > /proc/irq/$i/smp_affinity 2>/dev/null; done
+  logger -t suncomm-rps "${DEVICE:-wwan0} RPS = cpu0 only; modem IRQs -> cpu1: $(grep -iE 'mhi|pcie|msi' /proc/interrupts | awk '{printf "%s ", $NF}')" ) &

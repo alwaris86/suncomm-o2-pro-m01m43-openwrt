@@ -1,0 +1,12 @@
+#!/bin/sh
+# 2026-12-08 check (b): the router has no clock battery and boots with the build date; 5G comes up ~1 min later.
+# Bandwidth Monitor (nlbwmon) started with the wrong date recorded nothing, and Adblock ran at boot without internet
+# (0 blocked domains). After the FIRST real time sync (= internet works) restart both once.
+[ "$ACTION" = stratum ] || exit 0
+[ -e /tmp/suncomm-timesync.done ] && exit 0
+touch /tmp/suncomm-timesync.done
+( sleep 20
+  logger -t suncomm "first time sync: restarting nlbwmon, reloading adblock"
+  [ -x /etc/init.d/nlbwmon ] && /etc/init.d/nlbwmon restart
+  /etc/init.d/adblock enabled && /etc/init.d/adblock reload ) </dev/null >/dev/null 2>&1 &
+exit 0

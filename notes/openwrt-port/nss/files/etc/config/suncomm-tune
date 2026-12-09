@@ -1,0 +1,8 @@
+# Speed tuning (Network -> Speed tuning in the web interface). Tested 2026-12-07 (notes/openwrt-port/PLANC_NSS.md).
+config tune 'main'
+	# performance = both cores fixed at 1296 MHz (owner phone +~20 Mbit/s; above the rated 1008 = mild overclock, fork patch 0974) | schedutil = automatic | stock = max 1008 MHz
+	option cpu 'schedutil'
+	# 1 = modem receive work spread to core 0 (RPS), modem interrupts on core 1
+	option balance '1'
+	# 0 = GRO off on the modem link (needed for NSS: GRO packets bypass the NSS chip, cores 81 %/64 % in test D)
+	option gro '0'

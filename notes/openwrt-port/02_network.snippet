@@ -1,0 +1,9 @@
+	# Suncomm O2 Pro: LAN1 (port 1), LAN2 (port 0) and the WAN socket (port 7, patch 953) all in br-lan, as stock
+	# (stock bridges VLAN 1 + VLAN 2 into br-lan; the owner's ASUS router is on the WAN socket).
+	# Internet = 5G modem (wwan0 via MBIM), configured separately (no Ethernet WAN).
+	# DTS draft 3 (OpenWrt main): gmac0 / internal GE PHY disabled (AX55 style), so no eth-ge.
+	# Headerless CPU port (patch 956, N4-auto run 24b): the switch fabric bridges LAN1/LAN2/WAN in hardware and
+	# hands untagged frames to eth0, so br-lan = eth0 (+ Wi-Fi); lan1/lan2/wan stay up via uci-defaults 96-suncomm-switchports.
+	suncomm,o2)
+		ucidef_set_interface_lan "eth0"
+		;;

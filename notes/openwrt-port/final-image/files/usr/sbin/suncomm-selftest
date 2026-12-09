@@ -1,0 +1,78 @@
+#!/bin/sh
+# suncomm-selftest — read-only health check of OpenWrt on the Suncomm O2 Pro (installed image). Prints PASS/WARN/FAIL
+# per part and a summary; exit code = number of FAILs. Changes nothing. See notes/openwrt-port/POSTFLASH_TESTS.md.
+P=0; W=0; F=0
+ok()   { P=$((P + 1)); echo "PASS  $1: $2"; }
+warn() { W=$((W + 1)); echo "WARN  $1: $2"; }
+bad()  { F=$((F + 1)); echo "FAIL  $1: $2"; }
+
+# CPU / RAM
+n=$(grep -c '^processor' /proc/cpuinfo); [ "$n" = 2 ] && ok cpu "$n cores, $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null) kHz" || bad cpu "$n cores"
+mt=$(awk '/MemTotal/{print $2}' /proc/meminfo); ma=$(awk '/MemAvailable/{print $2}' /proc/meminfo)
+[ "$mt" -gt 400000 ] && [ "$ma" -gt 100000 ] && ok ram "total $mt kB, available $ma kB" || warn ram "total $mt kB, available $ma kB"
+# Kernel log
+k=$(dmesg | grep -ciE 'Oops|BUG:|Call trace|Unable to handle|Internal error')
+fc=$(dmesg | grep -ciE 'firmware crash|coredump|q6v5.*fatal|wdog bite')
+oom=$(dmesg | grep -ciE 'out of memory|oom-kill|page allocation failure')
+[ "$k$fc$oom" = 000 ] && ok kernel "no oops/crash/OOM" || bad kernel "oops=$k fw_crash=$fc oom=$oom"
+# Flash
+for m in /sys/class/mtd/mtd*; do
+	[ -f $m/name ] || continue
+	case "$(cat $m/type)" in nand|mlc-nand)
+		bb=$(cat $m/bad_blocks 2>/dev/null); ef=$(cat $m/ecc_failures 2>/dev/null); cb=$(cat $m/corrected_bits 2>/dev/null)
+		[ "${bb:-0}" = 0 ] && [ "${ef:-0}" = 0 ] && ok nand "$(cat $m/name): bad=$bb ecc_failures=$ef corrected_bits=$cb" \
+			|| bad nand "$(cat $m/name): bad=$bb ecc_failures=$ef corrected_bits=$cb" ;;
+	esac
+done
+grep -q ' /overlay ' /proc/mounts && ok overlay "$(grep ' /overlay ' /proc/mounts | awk '{print $1, $3}')" || bad overlay "not mounted (settings would not be saved)"
+# Thermal
+mx=0; for z in /sys/class/thermal/thermal_zone*/temp; do t=$(cat $z 2>/dev/null); [ "${t:-0}" -gt "$mx" ] && mx=$t; done
+[ "$mx" -lt 75000 ] && ok thermal "max $((mx / 1000)) C" || warn thermal "max $((mx / 1000)) C"
+# Watchdog
+[ -e /dev/watchdog0 ] && ok watchdog "present ($(cat /sys/class/watchdog/watchdog0/timeout 2>/dev/null) s)" || bad watchdog "missing"
+# Switch / ports
+for p in lan1 lan2 wan; do
+	[ -d /sys/class/net/$p ] || { bad port "$p missing"; continue; }
+	c=$(cat /sys/class/net/$p/carrier 2>/dev/null); s=$(cat /sys/class/net/$p/speed 2>/dev/null)
+	[ "$c" = 1 ] && ok port "$p link ${s} Mbit/s" || warn port "$p no cable/link"
+done
+cpu=$(cat /sys/class/net/eth0/speed 2>/dev/null); [ "$cpu" = 2500 ] && ok cpulink "eth0 2500 Mbit/s" || warn cpulink "eth0 ${cpu:-?} Mbit/s"
+# Modem / 5G
+if command -v mmcli >/dev/null && mmcli -L 2>/dev/null | grep -q /Modem/; then
+	# -K = plain key/value output (the normal output has colour codes: DR10 showed "state ^[[32mconnected^[[0m" as WARN)
+	st=$(mmcli -m any -K 2>/dev/null | awk -F': ' '/^modem\.generic\.state /{print $2; exit}' | tr -d ' ')
+	md=$(mmcli -m any 2>/dev/null | sed "s/$(printf '\033')\[[0-9;]*m//g" | grep -o 'current: allowed: [^;]*' | head -1)
+	echo "$md" | grep -q 'allowed: 5g$' && ok modem-mode "$md" || warn modem-mode "$md (expected 5g only)"
+	[ "$st" = connected ] && ok modem "state $st" || warn modem "state $st"
+else bad modem "no modem in ModemManager"; fi
+ping -c 2 -W 3 1.1.1.1 >/dev/null 2>&1 && ok internet-v4 "ping 1.1.1.1" || bad internet-v4 "no IPv4 internet"
+ping -6 -c 2 -W 3 2606:4700:4700::1111 >/dev/null 2>&1 && ok internet-v6 "ping6 ok" || warn internet-v6 "no IPv6 internet"
+nft list chain inet fw4 suncomm_ttl >/dev/null 2>&1 && ok ttl "TTL/HL 64 rule loaded" || warn ttl "TTL rule missing"
+# SQM (E7: cake on wwan0 upload) and data usage counter (E27: nlbwmon, database on flash)
+WD=$(uci -q get sqm.wwan.interface); WD=${WD:-wwan0}   # wwan0 (main image) or qmapmux0_0 (plan B)
+q=$(tc qdisc show dev $WD root 2>/dev/null | grep -o 'cake.*bandwidth [^ ]*' | head -1)
+[ -n "$q" ] && ok sqm "$WD upload: $q" || warn sqm "no cake on $WD (LuCI: Network > SQM QoS)"
+[ -x /etc/init.d/nlbwmon ] || ok data-usage "Bandwidth Monitor not installed (NSS image)"
+[ -x /etc/init.d/nlbwmon ] && { pidof nlbwmon >/dev/null && ok data-usage "nlbwmon running, database $(uci -q get nlbwmon.@nlbwmon[0].database_directory)" || warn data-usage "nlbwmon not running"; }
+# Wi-Fi
+for i in $(iw dev 2>/dev/null | awk '/Interface/{print $2}'); do
+	f=$(iw dev $i info 2>/dev/null | awk '/channel/{print $2, $3}'); ok wifi "$i channel $f"
+done
+iw dev 2>/dev/null | grep -q Interface || bad wifi "no Wi-Fi interface"
+# A/B fallback counter
+if command -v fw_printenv >/dev/null; then
+	c=$(fw_printenv -n fb_count 2>/dev/null); fl=$(fw_printenv -n fb_fell 2>/dev/null)
+	[ "$fl" = yes ] && bad fallback "fb_fell=yes (a fallback to stock happened)" || ok fallback "fb_count=${c:-unset}"
+fi
+# temporary root password still set? (H9: `admin` until the owner changes it). First boot stores the hash of the
+# temporary password in /etc/suncomm-temppw.hash; same hash now = not changed yet (compares hashes only).
+if [ -r /etc/shadow ]; then
+	h=$(awk -F: '$1=="root"{print $2}' /etc/shadow)
+	if [ -z "$h" ]; then bad password "root has NO password"
+	elif [ -r /etc/suncomm-temppw.hash ] && [ "$h" = "$(cat /etc/suncomm-temppw.hash)" ]; then
+		warn password "root password is still the temporary default - change it (passwd / LuCI)"
+	elif [ -r /etc/suncomm-temppw.hash ]; then ok password "root password changed from the temporary default"
+	else warn password "cannot tell if the temporary password was changed (no /etc/suncomm-temppw.hash)"; fi
+fi
+echo "---- $P PASS, $W WARN, $F FAIL (uptime $(cut -d. -f1 /proc/uptime) s)"
+exit $F

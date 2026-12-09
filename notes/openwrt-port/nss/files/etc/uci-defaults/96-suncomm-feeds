@@ -1,0 +1,5 @@
+#!/bin/sh
+# The NSS fork adds an "nss" feed line, but downloads.openwrt.org has no such folder (HTTP 404),
+# which makes "apk update" fail with code 2 and LuCI System -> Software show an empty list (owner report 2026-12-09).
+sed -i '/\/nss\/packages\.adb$/d' /etc/apk/repositories.d/distfeeds.list 2>/dev/null
+exit 0

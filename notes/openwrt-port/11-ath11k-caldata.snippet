@@ -1,0 +1,23 @@
+## inside  "ath11k/IPQ5018/hw1.0/cal-ahb-c000000.wifi.bin")  case "$board" in
+	suncomm,o2)
+		# IPQ5018 2.4 GHz caldata: ART 0x1000, 0x20000 (verified from mtd13 backup)
+		caldata_extract "0:ART" 0x1000 0x20000
+		# base MAC is binary at ledeinfo 0x18; stock: eth = base (+0), WiFi 2.4 = base+1 (ath0 58:48:xx:xx:xx:xx)
+		label_mac=$(mtd_get_mac_binary ledeinfo 0x18)
+		ath11k_patch_mac $(macaddr_add $label_mac 1) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+
+## inside  "ath11k/QCN6122/hw1.0/cal-ahb-b00b040.wifi.bin")  case "$board" in
+	suncomm,o2)
+		# QCN6122 5 GHz caldata: ART 0x4c000, 0x20000 (same as AX830 after fix 6fa9cff052)
+		caldata_extract "0:ART" 0x4c000 0x20000
+		# stock: WiFi 5 = base+2 (ath1 58:48:xx:xx:xx:xx)
+		label_mac=$(mtd_get_mac_binary ledeinfo 0x18)
+		ath11k_patch_mac $(macaddr_add $label_mac 2) 0
+		ath11k_remove_regdomain
+		ath11k_set_macflag
+		;;
+## NOTE: AX830 lists its QCN6122 under the IPQ5018 file name; check on the RAM boot which
+##       firmware file name the driver requests (dmesg) and put the entry in that case — VERIFY.

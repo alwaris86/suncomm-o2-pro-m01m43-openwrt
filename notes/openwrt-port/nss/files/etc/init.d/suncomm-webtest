@@ -1,0 +1,7 @@
+#!/bin/sh /etc/rc.common
+# Starts the router-side web-page test 200 s after boot when /etc/suncomm-webtest.auto exists (test images only).
+START=99
+start() {
+	[ -e /etc/suncomm-webtest.auto ] || return 0
+	( sleep 200; /usr/sbin/suncomm-webtest ) </dev/null >/dev/null 2>&1 &
+}

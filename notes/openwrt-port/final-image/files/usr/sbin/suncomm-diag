@@ -1,0 +1,196 @@
+#!/bin/sh
+# Suncomm O2 Pro diagnostics ("black box"), started by /etc/init.d/suncomm-diag at every boot.
+# Goal: every error leaves evidence on flash that can be read later, also from stock 3.4.2
+# (stock: ubiattach -m 16 -d 1; mount -t ubifs -o ro ubi1:rootfs_data /tmp/ovl; ls /tmp/ovl/upper/diag).
+#
+#  /overlay/diag/boot_N/        one folder per boot (the last 4 are kept, about 6 MB maximum in total)
+#    log.txt                    syslog + kernel messages (logread -f), capped at 2 MB
+#    events.txt                 what this script saw and did (data up/down, freezes, actions)
+#    snap_<time>_<label>/       full state snapshots at 1, 3, 5, 10 min, on every problem, and on demand
+#    samples.txt                every 2 s: rx Mbit/s, rx drops, per-CPU busy/softirq (capped at 1 MB)
+#    RESULT                     one-line summary (DATA OK / NO DATA / FREEZE ...)
+#
+#  Automatic actions (each one written to events.txt first):
+#    - data freeze (2 failed checks in a row, about 20 s) after data worked: snapshot, then R2 rebind of the modem data driver + ifup
+#      (DR10 2026-12-05: R1 "ifup" alone never helped, R2 did); the 2nd freeze in a row: R2 again; the 3rd in a row:
+#      fw_setenv fb_fell yes + reboot (back to stock). After each step it checks for data every 5 s (up to 90 s).
+#    - no data at all 10 min after boot: snapshot, stage 1 = modem IRQs back to all CPUs + ifup wwan, wait 3 min;
+#      still nothing: snapshot, fw_setenv fb_fell yes, reboot  ->  U-Boot starts stock 3.4.2 (no power cycling needed).
+#    - HARD LIMIT (owner 2026-12-06): no data for 180 s in a row after data had worked, or a 4th freeze within 15 min
+#      -> back to stock, whatever else is running (also during load tests). If fw_setenv fails: plain restart.
+#  Switch off: touch /etc/suncomm-diag.off   (auto return to stock off: touch /etc/suncomm-diag.nofallback)
+#  Snapshot now: suncomm-diag snap <label>
+
+IFACE=wwan
+# modem data link: wwan0 with MBIM (main image); with plan B (QMI + QMAP) ModemManager creates a link on top of
+# mhi_hwip0 -> ask netifd which device the wwan interface uses, fall back to wwan0
+wdev() {   # ModemManager puts the address on the dynamic wwan_4 / wwan_6 interfaces
+	for i in $IFACE ${IFACE}_4 ${IFACE}_6; do
+		d=$(ifstatus $i 2>/dev/null | jsonfilter -e '@.l3_device' 2>/dev/null)
+		[ -n "$d" ] && [ -d /sys/class/net/$d ] && { echo $d; return; }
+	done
+	echo wwan0
+}
+DEV=$(wdev)
+TOP=/overlay/diag
+
+newest() { ls -d $TOP/boot_* 2>/dev/null | sed 's/.*boot_//' | sort -n | tail -1; }
+
+snap() {   # snap <label>
+	S=$B/snap_$(cut -d. -f1 /proc/uptime)s_$1; mkdir -p $S
+	{ echo "uptime $(cat /proc/uptime)  date $(date)"; uname -a; cat /etc/openwrt_release | grep DESC; } > $S/info.txt
+	dmesg > $S/dmesg.txt 2>&1
+	ifstatus $IFACE > $S/ifstatus_wwan.txt 2>&1
+	ifstatus ${IFACE}_6 > $S/ifstatus_wwan6.txt 2>&1
+	ip addr > $S/ip_addr.txt 2>&1; ip route > $S/ip_route.txt 2>&1; ip -6 route > $S/ip6_route.txt 2>&1
+	ip -s link > $S/ip_link.txt 2>&1
+	mmcli -L > $S/mmcli.txt 2>&1; mmcli -m any >> $S/mmcli.txt 2>&1
+	for b in $(mmcli -m any 2>/dev/null | grep -o 'Bearer/[0-9]*' | cut -d/ -f2); do mmcli -b $b >> $S/mmcli.txt 2>&1; done
+	mmcli -m any --signal-get >> $S/mmcli.txt 2>&1
+	cat /proc/interrupts > $S/interrupts.txt
+	for i in /proc/irq/*/smp_affinity; do echo "$i $(cat $i)"; done > $S/irq_affinity.txt 2>&1
+	cat /proc/net/softnet_stat > $S/softnet.txt; cat /proc/stat > $S/stat.txt
+	cat /sys/class/net/$DEV/queues/rx-*/rps_cpus > $S/rps.txt 2>&1
+	sysctl -a 2>/dev/null | grep -E 'netdev_|ip_forward|rmem|wmem' > $S/sysctl.txt
+	for f in /sys/kernel/debug/mhi/*/*; do [ -f "$f" ] && { echo "== $f"; cat "$f"; }; done > $S/mhi.txt 2>&1
+	ls -l /sys/bus/mhi/devices/ > $S/mhi_devices.txt 2>&1
+	for d in /sys/bus/pci/devices/*; do [ "$(cat $d/vendor 2>/dev/null)" = 0x17cb ] && echo "$d control=$(cat $d/power/control) status=$(cat $d/power/runtime_status)"; done > $S/modem_pm.txt 2>&1
+	lspci -vv > $S/lspci.txt 2>&1
+	nft list ruleset > $S/nft.txt 2>&1
+	uci show network > $S/uci_network.txt 2>&1; uci show firewall | grep -E 'offload|defaults' > $S/uci_fw.txt 2>&1
+	cat /tmp/resolv.conf.d/resolv.conf.auto > $S/resolv.txt 2>&1
+	{ echo "== ping 1.1.1.1 via $DEV"; ping -c1 -W2 -I $DEV 1.1.1.1
+	  echo "== ping 8.8.8.8"; ping -c1 -W2 8.8.8.8
+	  echo "== ping6 2606:4700:4700::1111"; ping6 -c1 -W2 2606:4700:4700::1111
+	  echo "== DNS via router"; nslookup openwrt.org 127.0.0.1
+	  echo "== DNS via 1.1.1.1"; nslookup openwrt.org 1.1.1.1; } > $S/tests.txt 2>&1
+	free > $S/free.txt; ps w > $S/ps.txt; logread > $S/logread.txt 2>&1
+	sync
+	ev "snapshot $S"
+}
+
+ev() { echo "$(date +%T) up $(cut -d. -f1 /proc/uptime)s $*" >> $B/events.txt; logger -t suncomm-diag "$*"; }
+up() { cut -d. -f1 /proc/uptime; }
+to_stock() {   # to_stock <reason>: fw_setenv fb_fell yes + reboot; if that fails, a plain restart anyway
+	ev "$* -> fw_setenv fb_fell yes + reboot (back to stock 3.4.2)"; echo "$* -> back to stock (boot $N)" > $B/RESULT; sync
+	m=$(grep '"0:APPSBLENV"' /proc/mtd | cut -d: -f1); [ -n "$m" ] && echo "/dev/$m 0x0 0x10000 0x10000" > /etc/fw_env.config
+	fw_setenv fb_fell yes || ev "fw_setenv failed - plain restart instead"
+	sync; sleep 2; reboot; sleep 90; reboot -f
+}
+data_ok() { DEV=$(wdev); { ping -c1 -W3 -I $DEV 1.1.1.1 >/dev/null 2>&1 || ping -c1 -W3 -I $DEV 8.8.8.8 >/dev/null 2>&1; } && up > /tmp/suncomm-diag.lastok; }
+
+if [ "$1" = snap ]; then B=$TOP/boot_$(newest); [ -d "$B" ] || exit 1; snap "${2:-manual}"; exit 0; fi
+[ -e /etc/suncomm-diag.off ] && exit 0
+
+mkdir -p $TOP
+N=$(newest); N=$(( ${N:-0} + 1 )); B=$TOP/boot_$N; mkdir -p $B
+K=$(ls -d $TOP/boot_* | wc -l)
+for old in $(ls -d $TOP/boot_* | sed 's/.*boot_//' | sort -n | awk -v k=$K 'NR <= k - 4'); do rm -rf $TOP/boot_$old; done
+echo "RUNNING (boot $N)" > $B/RESULT
+ev "diag start, boot $N, fb_count=$(fw_printenv -n fb_count 2>/dev/null)"
+
+# load-test mode (DR6, owner remote): hard deadline - back to stock at 35 min uptime whatever happens
+if [ -e /etc/suncomm-loadtest.auto ]; then
+	( while [ $(up) -lt 2100 ]; do sleep 20; done
+	  ev "DEADLINE 35 min (load-test mode) -> fw_setenv fb_fell yes + reboot"
+	  m=$(grep '"0:APPSBLENV"' /proc/mtd | cut -d: -f1); [ -n "$m" ] && echo "/dev/$m 0x0 0x10000 0x10000" > /etc/fw_env.config
+	  fw_setenv fb_fell yes; sync; reboot; sleep 90; reboot -f ) &
+	ev "load-test mode: deadline armed (2100 s)"
+fi
+
+# HARD LIMIT (owner 2026-12-06: "if the connection drops too long, make it restart by itself"):
+# separate from the main loop, also active during load tests and between rescue steps.
+#  - no data for 180 s in a row after data had worked -> back to stock
+#  - 4th freeze within 15 min (connection keeps dropping and coming back) -> back to stock (see main loop)
+# /etc/suncomm-diag.nofallback switches this off too.
+rm -f /tmp/suncomm-diag.lastok
+# owner 2026-12-06 22:3x: "if it freezes for 1 minute, restart or go back to Suncomm" -> 60 s (was 180).
+# Override with a number in /etc/suncomm-diag.hardlimit (e.g. a longer value after the real install).
+HARDLIMIT=$(cat /etc/suncomm-diag.hardlimit 2>/dev/null || echo 60)
+( while sleep 10; do
+	[ -e /tmp/suncomm-diag.lastok ] || continue
+	[ -e /etc/suncomm-diag.nofallback ] && continue
+	gap=$(( $(up) - $(cat /tmp/suncomm-diag.lastok) ))   # not "d": snap() uses d as a loop variable (DR12)
+	[ $gap -ge $HARDLIMIT ] || continue
+	snap hardlimit
+	to_stock "HARD LIMIT: no data for ${gap} s"
+  done ) &
+ev "hard limit armed: back to stock after ${HARDLIMIT} s without data, or 4 freezes in 15 min"
+
+# persistent system log (capped)
+( logread -f >> $B/log.txt 2>&1 & LP=$!
+  while sleep 20; do sync; [ $(wc -c < $B/log.txt) -gt 2000000 ] && { kill $LP; echo "log cap reached" >> $B/log.txt; sync; break; }; done ) &
+
+# 2-second sampler (capped)
+( cpu() { awk '/^cpu[01] /{print $1, $2+$3+$4+$6+$7+$8, $8, $2+$3+$4+$5+$6+$7+$8}' /proc/stat; }
+  rx() { cat /sys/class/net/$DEV/statistics/rx_bytes 2>/dev/null || echo 0; }
+  n=0; pc=$(cpu); pr=$(rx)
+  while sleep 2; do
+	n=$((n + 1)); [ $((n % 15)) = 0 ] && DEV=$(wdev)   # link name can change after a reconnect (every 30 s)
+	nc=$(cpu); nr=$(rx)
+	l=$(printf '%s\n%s\n' "$pc" "$nc" | awk '{b[$1]=b[$1]" "$2; s[$1]=s[$1]" "$3; t[$1]=t[$1]" "$4}
+		END{for(c in b){split(b[c],B," ");split(s[c],X," ");split(t[c],T," ");dt=T[2]-T[1]; if(dt<1)dt=1;
+		printf "%s %d/%d%% ", c, 100*(B[2]-B[1])/dt, 100*(X[2]-X[1])/dt}}')
+	d=$(( nr - pr )); [ $d -lt 0 ] && d=0
+	echo "$(date +%T) rx $(( d * 4 / 1000000 )) Mbit/s drop $(cat /sys/class/net/$DEV/statistics/rx_dropped 2>/dev/null) busy/sirq $l" >> $B/samples.txt
+	pc=$nc; pr=$nr
+	[ $(wc -c < $B/samples.txt) -gt 1000000 ] && break
+  done ) &
+
+# data watchdog
+had_data=0; fails=0; fz=0; stage=0; FT=""
+for t in 60 180 300 600; do eval "snap_at_$t=1"; done
+while true; do
+	sleep 5; u=$(up)
+	for t in 60 180 300 600; do eval "p=\$snap_at_$t"; [ "$p" = 1 ] && [ $u -ge $t ] && { eval "snap_at_$t=0"; snap ${t}s; }; done
+	if data_ok; then
+		[ $had_data = 0 ] && { ev "DATA OK (first time)"; echo "DATA OK at ${u}s (boot $N)" > $B/RESULT; sync
+			[ -e /etc/suncomm-loadtest.auto ] && [ ! -e /etc/suncomm-loadtest.deadline-only ] && [ -x /usr/sbin/suncomm-loadtest ] && { ev "starting automatic load test"; ( /usr/sbin/suncomm-loadtest ) </dev/null >/dev/null 2>&1 & }; }
+		[ ${fz:-0} -gt 0 ] && { ev "DATA came back after R2 rebind (attempt $fz)"; echo "FREEZE, recovered by R2 rebind attempt $fz (boot $N)" > $B/RESULT; sync; }
+		fz=0
+		[ $stage = 1 ] && { ev "DATA came back after stage 1 (modem IRQs back to all CPUs) -> IRQ affinity was the cause"; echo "DATA OK only after IRQ revert (boot $N)" > $B/RESULT; stage=0; }
+		had_data=1; fails=0; continue
+	fi
+	fails=$((fails + 1))
+	if [ $had_data = 1 ]; then
+		[ -e /tmp/suncomm-loadtest.running ] && { fails=0; continue; }   # the load test handles freezes itself
+		[ $fails -ge 2 ] || continue   # one check = 5 s pause + up to 2 pings of 3 s -> about 20 s without data
+		ev "FREEZE: no data for about 20 s after data worked"; echo "FREEZE seen (boot $N), see events.txt" > $B/RESULT
+		fz=$((fz + 1)); snap freeze_$fz
+		FT="$(for t in $FT; do [ $((u - t)) -lt 900 ] && echo $t; done) $u"; nf=$(echo $FT | wc -w)
+		[ $nf -ge 4 ] && [ ! -e /etc/suncomm-diag.nofallback ] && to_stock "$nf freezes within 15 min"
+		# DR5 + DR10: "ifup" alone (old step R1) never brought data back (MHI downlink channel stuck); rebinding
+		# mhi_wwan_mbim (new RX ring) + ifup did (DR10: data back ~75 s after R2). 1st and 2nd freeze in a row: R2;
+		# 3rd in a row (about 4 min without data): back to stock.
+		if [ $fz -le 2 ]; then
+			# the data channel's driver: mhi_wwan_mbim (main image) or mhi_net (plan B)
+			for drv in mhi_wwan_mbim mhi_net; do
+				M=$(ls /sys/bus/mhi/drivers/$drv/ 2>/dev/null | grep IP_HW0 | head -1); [ -n "$M" ] && break
+			done
+			ev "R2: rebind $drv ${M:-none} + ifup"
+			[ -n "$M" ] && { echo "$M" > /sys/bus/mhi/drivers/$drv/unbind; sleep 3; echo "$M" > /sys/bus/mhi/drivers/$drv/bind; sleep 5; }
+			ifup $IFACE
+		elif [ -e /etc/suncomm-diag.nofallback ]; then ev "R2 twice did not help - fallback disabled, staying"
+		else
+			to_stock "FREEZE, R2 twice did not help"
+		fi
+		# give the modem time to reconnect (ModemManager needs 30-60 s), but notice data as soon as it is back
+		fails=0; w=0; while [ $w -lt 45 ] && ! data_ok; do sleep 5; w=$((w + 5)); done
+		continue
+	fi
+	# never had data
+	if [ $stage = 0 ] && [ $u -ge 300 ]; then
+		ev "NO DATA 5 min after boot -> stage 1: modem IRQs back to all CPUs, ifup $IFACE"
+		snap nodata_5min
+		for i in $(grep -iE 'mhi|pcie|msi' /proc/interrupts | cut -d: -f1 | tr -d ' '); do echo 3 > /proc/irq/$i/smp_affinity 2>/dev/null; done
+		ifup $IFACE; stage=1; s1=$u
+	elif [ $stage = 1 ] && [ $u -ge $((s1 + 120)) ]; then
+		snap nodata_final
+		echo "NO DATA (boot $N): stage 1 did not help" > $B/RESULT; sync
+		if [ -e /etc/suncomm-diag.nofallback ]; then ev "NO DATA, fallback disabled - staying"; stage=2
+		else
+			to_stock "NO DATA after stage 1"
+		fi
+	fi
+	[ $stage = 2 ] && sleep 55
+done

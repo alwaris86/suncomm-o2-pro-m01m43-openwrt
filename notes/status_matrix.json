@@ -1,0 +1,199 @@
+{
+  "_about": "Data for docs/status/hardware_matrix.svg (rendered by notes/tools/make_readme.py). Edit statuses here, then run: python notes/tools/make_readme.py. Rules: docs/STATUS_MATRIX.md. status = solved | partial | open | blocked. evidence = PROVEN-LIVE | PROVEN-OFFLINE | INFERRED | ASSUMED | OPEN (classes as in docs/AUDIT.md). Hardware parts are 'solved' only with PROVEN-LIVE; software-only parts may be 'solved' with PROVEN-OFFLINE. Optional per part: weight (relative size, default 1) and progress 0.0-1.0 (default solved 1, partial 0.5, open 0, blocked 0). tiers = groups of boxes for docs/status/treemap.svg.",
+  "updated": "2026-12-02 (after N4-auto run 24b: WAN socket solved, headerless CPU port)",
+  "last_live_test": "2026-12-02 (N4-auto run 24b, 14:38-14:55)",
+  "tiers": [
+    {"id": "critical", "title": "Critical for install", "boxes": ["boot", "nand", "tests", "nor"], "about": "must work before any flash install: boot, NAND path, backups, way back"},
+    {"id": "core", "title": "Core hardware", "boxes": ["eth", "modem", "wifi", "soc"], "about": "makes the router useful: switch/WAN, 5G modem, Wi-Fi, SoC"},
+    {"id": "extras", "title": "Software & extras", "boxes": ["sw", "leds"], "about": "image, settings, comfort: build, LuCI, Tailscale, LEDs, buttons"}
+  ],
+  "boxes": [
+    {
+      "id": "soc",
+      "title": "SoC & RAM",
+      "subtitle": "Qualcomm IPQ5018",
+      "parts": [
+        {"id": "cpu", "label": "CPU 2x A53", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "IPQ5018, 2x Cortex-A53 @1008 MHz", "path": "recon/suncomm_recon_20261128_221106/recon.txt"},
+        {"id": "board", "label": "AP-MP03.5-C1", "status": "solved", "weight": 1, "evidence": "PROVEN-LIVE", "note": "Board string = GL-B3000 reference board", "path": "recon/suncomm_recon_20261128_221106/device_tree.dts"},
+        {"id": "ram", "label": "RAM 512 MB", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "512 MB DDR, memory map from stock DT", "path": "recon/suncomm_recon_20261128_221106/recon.txt"},
+        {"id": "k64", "label": "64-bit kernel", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "N4-auto runs 2-6: OpenWrt 6.18.64 arm64 kernel boots on the router from the spare slot (run 6: all checkpoints to 480 s)", "path": "recon/ramtest2/run6/tar/n4/checkpoints.txt"},
+        {"id": "wdt", "label": "Watchdog", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "W proof: watchdog armed from U-Boot resets the board (bite ~28 s, 20-bit register)", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md (W)"},
+        {"id": "thermal", "label": "Thermal", "status": "solved", "weight": 1, "evidence": "PROVEN-LIVE", "note": "Run 6 (OpenWrt): max 64 C over 60 s full load on both cores, CPU stays 1008 MHz, no throttling (trips 100/120 C); stock max 67 C", "path": "recon/ramtest2/run6/tar/n4/e9_thermal.txt"},
+        {"id": "perf", "label": "CPU load / speed", "status": "partial", "progress": 0.9, "weight": 1, "evidence": "PROVEN-LIVE", "note": "2026-12-05: T20 stall solved (flow offloading off, DR3). Speed: patch 957 + RPS/IRQ split -> router-local 198-321, forwarded (pretend LAN device, IPv4 NAT + IPv6) up to 233 Mbit/s, no freeze in ~25 min automatic load (DR6-DR8b); stock ~330. Open: one freeze with a real Wi-Fi client running Speedtest (DR5, MHI downlink channel stops) -> real-client run with the black box next.", "path": "recon/dr5/ ... recon/dr8b/; docs/METHODS.md Part 3b"}
+      ]
+    },
+    {
+      "id": "nor",
+      "title": "NOR flash 4 MB",
+      "subtitle": "GD25LQ32, mtd0-14",
+      "parts": [
+        {"id": "mtd0", "label": "0 SBL1", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; live md5 = backup (2026-11-30 16:25)", "path": "recon/router_writes_20261130/nor_md5_live_1625.txt"},
+        {"id": "mtd1", "label": "1 MIBIB", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; partition table; live md5 = backup", "path": "recon/router_writes_20261130/nor_md5_live_1625.txt"},
+        {"id": "mtd2", "label": "2 BOOTCONFIG", "status": "solved", "weight": 1, "evidence": "PROVEN-LIVE", "note": "Backed up; primaryboot = 1 (byte 0x80) understood; live md5 = backup", "path": "notes/openwrt-port/BOOTCONFIG_SWITCH.md"},
+        {"id": "mtd3", "label": "3 BOOTCONFIG1", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; copy of BOOTCONFIG; live md5 = backup", "path": "recon/router_writes_20261130/nor_md5_live_1625.txt"},
+        {"id": "mtd4", "label": "4 QSEE", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; TrustZone; live md5 = backup", "path": "recon/router_writes_20261130/nor_md5_live_1625.txt"},
+        {"id": "mtd5", "label": "5 QSEE_1", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; empty (no spare copy)", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/backup_log.txt"},
+        {"id": "mtd6", "label": "6 DEVCFG", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; live md5 = backup", "path": "recon/router_writes_20261130/nor_md5_live_1625.txt"},
+        {"id": "mtd7", "label": "7 DEVCFG_1", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; empty (no spare copy)", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/backup_log.txt"},
+        {"id": "mtd8", "label": "8 CDT", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; live md5 = backup", "path": "recon/router_writes_20261130/nor_md5_live_1625.txt"},
+        {"id": "mtd9", "label": "9 CDT_1", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; empty (no spare copy)", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/backup_log.txt"},
+        {"id": "mtd10", "label": "10 APPSBLENV", "status": "solved", "weight": 1, "evidence": "PROVEN-LIVE", "note": "U-Boot settings: written under guards (P5, P6, N2, W, N4-auto runs 1-6, U-Boot capture), zeros restored each time (md5 fcd6bcb5...); live env export: bootdelay=1", "path": "recon/ubcapture/uboot_env_export.txt"},
+        {"id": "mtd11", "label": "11 APPSBL", "status": "solved", "weight": 1, "evidence": "PROVEN-LIVE", "note": "U-Boot 2016.01; backed up, disassembled; live md5 = backup", "path": "recon/research_refs/appsbl_strings.txt"},
+        {"id": "mtd12", "label": "12 APPSBL_1", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "Backed up; empty (no spare copy)", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/backup_log.txt"},
+        {"id": "mtd13", "label": "13 ART", "status": "solved", "weight": 1, "evidence": "PROVEN-LIVE", "note": "Wi-Fi calibration (critical); backed up, never written, live md5 = backup; caldata valid", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/mtd13_0_ART.bin"},
+        {"id": "mtd14", "label": "14 ledeinfo", "status": "solved", "weight": 1, "evidence": "PROVEN-LIVE", "note": "Identity/MAC (critical); backed up, never written, live md5 = backup", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/mtd14_ledeinfo.bin"},
+        {"id": "nortail", "label": "tail 320 KB", "status": "solved", "weight": 0.5, "evidence": "PROVEN-LIVE", "note": "U-Boot capture 2026-11-30: NOR 0x3b0000-0x400000 read by U-Boot = 100 % 0xFF (erased, unused)", "path": "recon/ubcapture/"}
+      ]
+    },
+    {
+      "id": "nand",
+      "title": "NAND flash 128 MB",
+      "subtitle": "GD5F1GQ5REYIG, mtd15-22",
+      "parts": [
+        {"id": "mtd15", "label": "15 TRAINING", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Backed up; live md5 = backup", "path": "recon/router_writes_20261130/nor_md5_live_1625.txt"},
+        {"id": "slotA", "label": "slot A (spare)", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "Physical 0x80000 (stock mtd16 rootfs_1) = stock 1.5.2 again after N5 (2026-12-01, 5/5 volumes = backup); used for test runs 1-8f", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md (N5)"},
+        {"id": "slotB", "label": "slot B (stock)", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "Physical 0x3e80000 (stock mtd17 rootfs): stock 3.4.2 active, backed up, untouched", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/backup_log.txt"},
+        {"id": "v_kernel", "label": "UBI kernel", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Stock volume, backed up inside mtd17 and unpacked", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/"},
+        {"id": "v_wififw", "label": "UBI wifi_fw", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Stock volume (Wi-Fi firmware squashfs), backed up and unpacked", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/"},
+        {"id": "v_btfw", "label": "UBI bt_fw", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Stock volume, backed up", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/"},
+        {"id": "v_rootfs", "label": "UBI ubi_rootfs", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Stock squashfs root, backed up and unpacked", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/"},
+        {"id": "v_data", "label": "UBI rootfs_data", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Stock overlay, backed up (changes since: docs/ROUTER_STATE.md)", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/"},
+        {"id": "ubigeo", "label": "UBI geometry", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "PEB 128 KiB, LEB 126976, page 2048, 0 bad blocks", "path": "recon/router_tools/ (mtdinfo)"},
+        {"id": "flashdrv", "label": "18/18 mtd in OpenWrt", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "Run 3: NAND + NOR drivers probe; all 18 partitions with designed names/offsets/flags", "path": "recon/ramtest2/run3/nor_summary.txt"},
+        {"id": "owrt_nand_w", "label": "NAND install path", "status": "solved", "weight": 6, "evidence": "PROVEN-LIVE", "note": "Install rehearsal v2: the real factory image in slot A started 4x from flash via the U-Boot env (modem on, root on ubiblock, overlay persists, fw_setenv confirm works), fallback to stock by itself; BOOTCONFIG never written", "path": "recon/irehearsal/result_v2/tar/n4/log.txt"},
+        {"id": "nandtail", "label": "tail 3.5 MB", "status": "solved", "evidence": "PROVEN-LIVE", "note": "U-Boot capture: NAND 0x7c80000-0x8000000 = 100 % 0xFF (erased, unused; no on-flash BBT there)", "path": "recon/ubcapture/"}
+      ]
+    },
+    {
+      "id": "boot",
+      "title": "Boot chain",
+      "subtitle": "U-Boot 2016.01 (QSDK)",
+      "parts": [
+        {"id": "owrtboot", "label": "OpenWrt boots", "status": "solved", "weight": 5, "evidence": "PROVEN-LIVE", "note": "N4-auto runs 2-6: OpenWrt 6.18.64 boots from the spare NAND slot every time and reaches all checkpoints (run 6: 480 s)", "path": "recon/ramtest2/run6/tar/n4/checkpoints.txt"},
+        {"id": "secboot", "label": "Secure boot off", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "qfprom authenticate = 0; bootipq uses the signed path only if TZ says 1", "path": "recon/suncomm_recon_20261128_221106/recon.txt"},
+        {"id": "envread", "label": "Env read (P5)", "status": "solved", "evidence": "PROVEN-LIVE", "note": "U-Boot reads APPSBLENV; bootargs marker reached Linux", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md (P5)"},
+        {"id": "oneshot", "label": "One-shot env", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "N2: real U-Boot ran test + saveenv, flag cleared before loading", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md (N2)"},
+        {"id": "wayback", "label": "Way back to stock", "status": "solved", "weight": 4, "evidence": "PROVEN-LIVE", "note": "P6 + N4-auto runs 1-6 + U-Boot capture: stock came back by itself every time (one-shot flag + watchdog)", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md"},
+        {"id": "nandload", "label": "Load from slot A", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "U-Boot mtdparts + ubi read of the spare slot works (runs 2-6)", "path": "recon/ramtest2/run6/tar/n4/checkpoints.txt"},
+        {"id": "fit", "label": "FIT config@mp03.5-c1", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "bootm of our .itb with config@mp03.5-c1 (S4 offline; runs 2-6 live)", "path": "recon/ramtest2/run6/tar/n4/checkpoints.txt"},
+        {"id": "a64", "label": "AArch64 hand-off", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "C3: 32-bit U-Boot -> TZ -> arm64 kernel works (runs 2-6)", "path": "recon/ramtest2/run6/tar/n4/checkpoints.txt"},
+        {"id": "bootmlen", "label": "BOOTM_LEN 64 MB", "status": "solved", "evidence": "PROVEN-LIVE", "note": "C4: ramtest2 kernel unpacked and ran, so the limit is enough for this size", "path": "notes/PREFLASH_CHECKLIST.md (C4)"},
+        {"id": "keystop", "label": "Key stop / console (optional)", "status": "partial", "progress": 0.6, "evidence": "PROVEN-LIVE", "note": "bootdelay=1 confirmed live; key stop needs a UART. Optional: U-Boot is controlled through its env (proven 30+ boots)", "path": "recon/ubcapture/uboot_env_export.txt", "weight": 0},
+        {"id": "fallback", "label": "No auto fallback", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Install rehearsals v1 + v2: own boot counter returns to stock by itself after 3 unconfirmed starts (v1 via BOOTCONFIG, v2 without any BOOTCONFIG write); boot confirmation via fw_setenv proven (v2)", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md (INSTALL REHEARSAL)"},
+        {"id": "slotswitch", "label": "Slot switch", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "C10 2026-12-01: BOOTCONFIG both copies 1->0 from 3.4.2, old stock 1.5.2 booted from slot A and wrote 0->1 back itself; one copy at a time with read-back; mtd0-15 = backup after", "path": "notes/openwrt-port/C10_REHEARSAL_PLAN.md"},
+        {"id": "uart", "label": "UART console J45 (optional)", "status": "open", "weight": 0, "evidence": "OPEN", "note": "Optional extra: the cable-free method (spare-slot test runs, install rehearsals, env fallback) replaced the UART for every test; adapter still nice for debugging", "path": "notes/openwrt-port/final-image/uart_j45.md"},
+        {"id": "tftprec", "label": "TFTP recovery (optional)", "status": "open", "weight": 0, "evidence": "OPEN", "note": "Optional extra: recovery is proven without TFTP (env fallback to stock, slot switch both ways, N5); TFTP needs a USB-Ethernet adapter", "path": "notes/openwrt-port/RESTORE_STOCK.md"}
+      ]
+    },
+    {
+      "id": "eth",
+      "title": "Ethernet",
+      "subtitle": "RTL8367S-VB switch + RTL8221B WAN",
+      "parts": [
+        {"id": "dsa", "label": "DSA ports up", "status": "solved", "weight": 5, "evidence": "PROVEN-LIVE", "note": "Runs 5-6 (patch 955): DSA tree set up, lan1/lan2/wan created, br-lan up", "path": "recon/ramtest2/run5/tar/n4/dmesg_full.txt"},
+        {"id": "swchip", "label": "Switch 0x6642", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "Chip-id register read on OpenWrt: family D 0x6642, revision 0x0050 (RTL8367S-VB)", "path": "recon/ramtest2/run6/tar/n4/dmesg_full.txt"},
+        {"id": "famd", "label": "Driver 950/951/955", "status": "solved", "weight": 4, "evidence": "PROVEN-LIVE", "note": "Patch 955 (match family D by id, any revision) -> \"found an RTL8367S-VB switch\" (runs 5-6)", "path": "notes/openwrt-port/patches-switch-ver/"},
+        {"id": "cpu25", "label": "CPU port 2.5G", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "CPU port 2500base-x HSGMII up (runs 5-24b). Correction: the run 9b \"12/12 frames\" were switch MIB counters only; frames reached the CPU untagged and were dropped (runs 18-21). Fixed by the headerless CPU port (run 24b: frames reach the host)", "path": "recon/ramtest2/run24b/tar/n4/r24_wan.txt"},
+        {"id": "mdio29", "label": "MDIO addr 29", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "Switch found at MDIO 0x1d (29) on 90000.mdio-1 (runs 4-6)", "path": "recon/ramtest2/run6/tar/n4/dmesg_full.txt"},
+        {"id": "sockmap", "label": "Socket map", "status": "solved", "evidence": "PROVEN-LIVE", "note": "LAN1 = port 1, LAN2 = port 0, WAN = stock port 5 (cable test)", "path": "recon/router_tools/socket_map_test_20261129.txt"},
+        {"id": "lanlink", "label": "LAN1/LAN2 link", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "Run 12: LAN1/LAN2 link 1000/full with a partner; run 24b: LAN frames reach the host (PHY loopback, headerless CPU port). Real device on LAN1/LAN2 = post-flash check", "path": "recon/ramtest2/run24b/tar/n4/run9_summary.txt"},
+        {"id": "wanport", "label": "WAN socket (port 7)", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "Run 24b: ASUS RT-AX86U on the WAN socket got a DHCP lease (192.168.1.133) from OpenWrt at 2.5 Gbit/s; root cause of runs 12e-22 = switch hands frames to the CPU untagged -> headerless CPU port (patch 956)", "path": "recon/ramtest2/run24b/tar/n4/r14_wan.txt"},
+        {"id": "wanphy", "label": "WAN PHY RTL8221B", "status": "solved", "evidence": "PROVEN-LIVE", "note": "RTL8221B-VB-CG (0x001cc849) at mdio1 addr 6, managed by the Linux realtek PHY driver via DTS (run 15+); 2500/full with a 2.5G partner (run 19d), 1000 with a 1G port", "path": "recon/ramtest2/run6/tar/n4/p7_wan.txt"},
+        {"id": "wanaddr", "label": "WAN PHY address", "status": "solved", "evidence": "PROVEN-LIVE", "note": "mdio scan on OpenWrt: ID 0x001cc849 at 0x06 (= stock driver address) and at 0x00 (RTL8221B broadcast address); use 6", "path": "recon/ramtest2/run6/tar/n4/p7_wan.txt"},
+        {"id": "swreset", "label": "Reset GPIO 39", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "E3b marker test (run 6): GPIO 39 clears the switch marker (= switch reset, shared with WAN PHY reset on mdio1); GPIO 33 does not. DTS: add after a validation run", "path": "recon/ramtest2/run6/tar/n4/e3b_reset.txt"},
+        {"id": "macs", "label": "MAC addresses", "status": "solved", "weight": 1, "evidence": "PROVEN-LIVE", "note": "eth0 under OpenWrt has the correct base MAC from ledeinfo 0x18 (run 3)", "path": "recon/ramtest2/run3/nor_summary.txt"},
+        {"id": "fb1g", "label": "1G fallback image", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "Software: 1G SGMII fallback DTS + image built", "path": "recon/openwrt_build_main/images_fallback1g/SHA256SUMS"},
+        {"id": "headerless", "label": "Host traffic (956)", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "RTL8367S-VB delivers frames to the CPU without the Realtek tag at 2.5G (runs 18-22, all ports). Patch 956 (gusfm/kuncy7 948, headerless CPU port) + kmod-dsa-notag: fabric switches LAN1/LAN2/WAN, host on eth0 (run 24b)", "path": "notes/openwrt-port/patches-wan/956-net-dsa-realtek-rtl8365mb-headerless-cpu-port.patch"}
+      ]
+    },
+    {
+      "id": "modem",
+      "title": "5G modem",
+      "subtitle": "Quectel RM520N-GL on PCIe",
+      "parts": [
+        {"id": "pcie", "label": "PCIe Gen2 x1", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "17cb:0308 sub 17cb:5201 on stock; OpenWrt run 6: PCIe link up, 0001:01:00.0 17cb:0308", "path": "recon/ramtest2/run6/tar/n4/e6_modem.txt"},
+        {"id": "mpower", "label": "Power GPIO 27", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "Finding 3 (run 5): modem unpowered. Fix: GPIO 27 high (DTS hog + one-shot env) -> run 6 modem on PCIe", "path": "recon/ramtest2/run6/tar/n4/e6_modem.txt"},
+        {"id": "mhi952", "label": "MHI patch 952", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "Run 6: \"MHI PCI device found: quectel-rm5xx\"; wwan0at0, wwan0mbim0, wwan0qcdm0", "path": "recon/ramtest2/run6/tar/n4/e6_modem.txt"},
+        {"id": "mbim", "label": "MBIM data", "status": "solved", "weight": 4, "evidence": "PROVEN-LIVE", "note": "Run 6: MBIM data session on wwan0 (simple-connect rc=0), IPv4 + IPv6, ping 1.1.1.1 OK", "path": "recon/ramtest2/run6/tar/n4/run6_summary.txt"},
+        {"id": "mm", "label": "ModemManager", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "Run 6: ModemManager lists ONE modem (RM520N-GL, fw unchanged); connect/disconnect OK. allowedmode 5g not yet set live", "path": "recon/ramtest2/run6/tar/n4/e6_modem.txt"},
+        {"id": "lock5g", "label": "5G-only lock", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Stored in the modem: OpenWrt ModemManager read allowed 5g in runs 6-8f; stock after all runs + C10 still mode_pref NR5G, NSA off, bands 28:78 (2026-12-01)", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md (T8)"},
+        {"id": "apn", "label": "APN yes", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Run 6: simple-connect with APN yes OK (bearer IPv4 + IPv6)", "path": "recon/ramtest2/run6/tar/n4/run6_summary.txt"},
+        {"id": "ipv6", "label": "IPv6 /64", "status": "partial", "progress": 0.9, "weight": 2, "evidence": "PROVEN-LIVE", "note": "Runs 9-9c: carrier /64 published by proto modemmanager, on br-lan (method 1), clients get prefix + default route by RA, HL 64 forwarded; a real phone check of the client address is left (netns harness quirk)", "path": "recon/ramtest2/run9c/tar/n4/r9_client.txt"},
+        {"id": "ttl", "label": "TTL/HL 64", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Runs 9/9c: forwarded LAN-client TCP leaves wwan0 with TTL 64 (IPv4) and hop limit 64 (IPv6) although the client sent 100; ICMP excluded like stock", "path": "recon/ramtest2/run9c/tar/n4/r9_client.txt"},
+        {"id": "diag", "label": "AT + DIAG ports", "status": "solved", "evidence": "PROVEN-LIVE", "note": "AT on ttyUSB2, DIAG on ttyUSB0 (QCSuper) on stock", "path": "recon/suncomm_recon_20261128_221106/extra/diag2_qcsuper.txt"}
+      ]
+    },
+    {
+      "id": "wifi",
+      "title": "Wi-Fi",
+      "subtitle": "IPQ5018 2.4 GHz + QCN6122 5 GHz",
+      "parts": [
+        {"id": "w24", "label": "2.4 GHz ath11k", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "Runs 5-6: q6 firmware boots, phy0/radio0 up, no CAL/board error; run 8f: wifi24-late starts the AP at ~130 s (early start -> silent reset, T9b); up at 137 s, 12.7 min stable, ch 1, 27 dBm = stock", "path": "recon/ramtest2/run8f/tar/n4/flight.txt"},
+        {"id": "w5", "label": "5 GHz QCN6122", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "Run 6: AP phy1-ap0 ENABLED on ch 128 (5640 MHz) HE80, 24 dBm", "path": "recon/ramtest2/run6/tar/n4/e7_wifi.txt"},
+        {"id": "caldata", "label": "Caldata (ART)", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "Run 6: no CAL error on either radio after the b00a040 name fix (run 5 had \"failed to load CAL data\"); 5 GHz AP runs", "path": "recon/ramtest2/run6/tar/n4/dmesg_full.txt"},
+        {"id": "bdf", "label": "board-2 BDF", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "Run 6: board data loads on both radios (no board-data error); 5 GHz AP runs", "path": "recon/ramtest2/run6/tar/n4/dmesg_full.txt"},
+        {"id": "wmac", "label": "Wi-Fi MACs", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Run 8f: 2.4 GHz AP = ledeinfo base +1, 5 GHz AP = base +2 (as designed, compared on the PC; full MACs not published)", "path": "recon/ramtest2/run8f/tar/n4/ (local)"},
+        {"id": "regmy", "label": "Regdomain MY", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "Software: ch 128 / HE160 legal at 23 dBm in wireless-regdb", "path": "recon/research_refs/wireless-regdb_db.txt"},
+        {"id": "dfs", "label": "DFS ch 128", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Run 6: DFS-CAC-START ch 128 -> CAC-COMPLETED success=1 after 60 s, no radar, AP ENABLED", "path": "recon/ramtest2/run6/tar/n4/e7_wifi.txt"},
+        {"id": "survey", "label": "5 GHz survey", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Runs 9/9b: neighbour scan works on both radios (5 GHz 20 networks / 7 channels, 2.4 GHz 22 networks via iw scan ap-force); counts only, no SSIDs stored", "path": "recon/ramtest2/run9b/tar/n4/r9_scan.txt"},
+        {"id": "wificlient", "label": "Wi-Fi client data", "status": "partial", "weight": 2, "evidence": "PROVEN-LIVE", "note": "The owner's PC joined the OpenWrt 5 GHz AP (same password) and passed data incl. IPv6 in DR1, DR3 and DR5 (Speedtest up to ~100+ Mbit/s before the DR5 freeze). Open: 2.4 GHz client data not measured; the DR5 freeze (T21) happened with this Wi-Fi client.", "progress": 0.5}
+      ]
+    },
+    {
+      "id": "leds",
+      "title": "LEDs & buttons",
+      "subtitle": "GPIO map",
+      "parts": [
+        {"id": "led5g", "label": "5G LED 24/28", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Blue/orange pair mapped (registers + the owner's eyes)", "path": "recon/router_tools/gpio_registers_20261129.txt"},
+        {"id": "led4g", "label": "4G LED 46/45", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Mapped on stock; OpenWrt heartbeat trigger on 4G blue seen in runs 2-3", "path": "notes/software_ramboot_plan.md (N4-auto run 2/3)"},
+        {"id": "ledwifi", "label": "Wi-Fi LED 30/31", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Mapped (registers + the owner's eyes)", "path": "recon/router_tools/gpio_registers_20261129.txt"},
+        {"id": "ledlogo", "label": "Logo LED 40/44", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Mapped; OpenWrt drove it to steady blue ('running' state) in runs 2-3", "path": "notes/software_ramboot_plan.md (N4-auto run 2/3)"},
+        {"id": "btnlight", "label": "LIGHT btn 23", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Press test on stock", "path": "recon/router_tools/light_button_test_20261129.txt"},
+        {"id": "btnreset", "label": "Reset btn 38", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Run 12c: the owner pressed Reset twice (short) -> `reset` pressed/released logged on OpenWrt (log only in the test, no factory reset)", "path": "recon/ramtest2/run12c/tar/n4/buttons.txt"},
+        {"id": "btnmesh", "label": "MESH btn 29", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Run 12c: the owner pressed MESH twice -> `wps` pressed/released logged on OpenWrt", "path": "recon/ramtest2/run12c/tar/n4/buttons.txt"}
+      ]
+    },
+    {
+      "id": "sw",
+      "title": "OpenWrt software",
+      "subtitle": "main, Linux 6.18, qualcommax/ipq50xx",
+      "parts": [
+        {"id": "dts", "label": "Device tree", "status": "solved", "weight": 3, "evidence": "PROVEN-OFFLINE", "note": "Compiles, dt-schema clean; boots on the router (runs 2-6); ECC 8 + modem power hog GPIO 27 + switch reset-gpios 39 (driver path validated live in run 8)", "path": "notes/dts/ipq5018-suncomm-o2.dts"},
+        {"id": "build", "label": "Image build", "status": "solved", "weight": 3, "evidence": "PROVEN-OFFLINE", "note": "Build 5, RAM-test, ramtest2, final-test images with SHA256SUMS", "path": "recon/openwrt_build_main/images/SHA256SUMS"},
+        {"id": "patches", "label": "Patches 950-955", "status": "solved", "weight": 2, "evidence": "PROVEN-OFFLINE", "note": "Software: switch, revision (955), modem, WAN patches apply + compile; 952/955 work on hardware (run 6)", "path": "notes/openwrt-port/"},
+        {"id": "boardfiles", "label": "Board files", "status": "solved", "weight": 2, "evidence": "PROVEN-OFFLINE", "note": "mk, 02_network, caldata (b00a040 fix), platform.sh; sysupgrade -T metadata OK", "path": "notes/openwrt-port/"},
+        {"id": "firstboot", "label": "First-boot settings", "status": "solved", "weight": 2, "evidence": "PROVEN-OFFLINE", "note": "uci-defaults template tested in OpenWrt container + QEMU", "path": "recon/firstboot_test/result2.txt"},
+        {"id": "tailscale", "label": "Tailscale", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "In image (kmod-tun); current identity backed up (private)", "path": "notes/PREFLASH_CHECKLIST.md (D7, H10)"},
+        {"id": "sigleds", "label": "signal-leds", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "Rules tested (QEMU 19/19)", "path": "recon/agent_20261129/signal_leds_test/"},
+        {"id": "watchcat", "label": "watchcat", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "Config fix (restart wwan first), option names checked in image", "path": "notes/software_checks.md"},
+        {"id": "luci", "label": "LuCI", "status": "solved", "weight": 2, "evidence": "PROVEN-OFFLINE", "note": "Final-test rootfs boots in arm64 emulation, LuCI OK (S2)", "path": "recon/software_checks/s2_rootfs/result.txt"},
+        {"id": "netconsole", "label": "netconsole", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Replaced by a better method: every test run saves dmesg/logread to the NAND testlog (checkpoints + 10 s flight recorder) and a NOR summary, read back from stock (runs 3-10); netconsole would need the PC on the router LAN", "path": "notes/software_ramboot_plan.md (Method 3)"},
+        {"id": "rootpw", "label": "Root password", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "H9 decided (the owner): temporary root password 'admin' in the image; suncomm-selftest warns until it is changed after install", "path": "notes/PREFLASH_CHECKLIST.md"}
+      ]
+    },
+    {
+      "id": "tests",
+      "title": "Tests & safety",
+      "subtitle": "backups, rehearsals, live steps",
+      "parts": [
+        {"id": "backup", "label": "Backup mtd0-17", "status": "solved", "weight": 4, "evidence": "PROVEN-LIVE", "note": "Verified block by block twice (A1/A2)", "path": "recon/suncomm_recon_20261128_221106/mtd_backup/backup_log.txt"},
+        {"id": "copies", "label": "2 copies (the owner)", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "2026-12-01: PC copy 21/21 + the owner copy #1 and #2 GOOD 20/20 with VERIFY_BACKUP.bat (md5 + size of every file)", "path": "notes/PREFLASH_CHECKLIST.md (A3)"},
+        {"id": "norimg", "label": "NOR image 4 MB", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "Programmer image assembled + SHA256SUMS (A9)", "path": "recon/flash_images/"},
+        {"id": "nor16", "label": "NOR md5 = backup", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "mtd0-15 live md5 = backup after every env write", "path": "recon/router_writes_20261130/nor_md5_live_1625.txt"},
+        {"id": "qemu", "label": "QEMU 19/19", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "First-boot, TTL/HL, signal-leds scripts", "path": "recon/qemu_openwrt_test/qemu_test_result.txt"},
+        {"id": "s14", "label": "S1-S4", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "dt-schema, rootfs emulation, kernel to /init, U-Boot bootm 11/11", "path": "recon/software_checks/"},
+        {"id": "p56", "label": "P5/P6 live", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Env marker + RAM-boot block with no PC -> stock", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md"},
+        {"id": "n23w", "label": "N2/N3/W live", "status": "solved", "evidence": "PROVEN-LIVE", "note": "One-shot saveenv, spare-slot write + read-back sha, watchdog bite", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md"},
+        {"id": "n4auto", "label": "N4-auto runs 1-6", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "6 unattended OpenWrt boots from the spare slot; stock came back each time; all checkpoints reached (runs 5-6); results via NOR summary + NAND testlog", "path": "recon/router_writes_20261130/ROUTER_OUTPUT_LOG.md"},
+        {"id": "norlog", "label": "Result log (NOR)", "status": "solved", "weight": 2, "evidence": "PROVEN-LIVE", "note": "Run 3: gzip summary in 0:APPSBLENV read back on stock, sha256 OK; zeros restored", "path": "recon/ramtest2/run3/nor_summary.txt"},
+        {"id": "nandlog", "label": "Result log (NAND)", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Runs 5-6: OpenWrt wrote the testlog volume, stock read it back, sha256 = header", "path": "recon/ramtest2/run6/"},
+        {"id": "ubcap", "label": "U-Boot capture", "status": "solved", "evidence": "PROVEN-LIVE", "note": "U-Boot read NOR/NAND tails + env export into the spare slot; stock read it back; zeros restored", "path": "recon/ubcapture/"},
+        {"id": "n5", "label": "N5 restore", "status": "solved", "weight": 3, "evidence": "PROVEN-LIVE", "note": "2026-12-01 10:29: ubiformat + per-volume sha256 5/5 = backup; mtd0-15 = backup afterwards", "path": "recon/router_writes_20261130/nor_md5_after_n5.txt"},
+        {"id": "kit", "label": "Rescue kit", "status": "solved", "weight": 2, "evidence": "PROVEN-OFFLINE", "note": "2026-12-01: Documents/suncomm_rescue_kit, 43 files + KIT_SHA256SUMS: stock sysupgrade, BOOTCONFIG files, NAND-method files + mtd16 backup, fixed N5 script, n4_auto (last self-test UBI, env blocks, reader, wifi24-late)", "path": "%USERPROFILE%/Documents/suncomm_rescue_kit/"},
+        {"id": "register", "label": "State register", "status": "solved", "evidence": "PROVEN-OFFLINE", "note": "Every deviation from factory listed with undo", "path": "docs/ROUTER_STATE.md"},
+        {"id": "programmer", "label": "SPI programmer (optional)", "status": "open", "evidence": "OPEN", "note": "Optional insurance: 1.8 V-capable SPI programmer + clip; nor_full_4MB.bin is ready in all backup copies", "path": "notes/tools/hardware_to_buy.md", "weight": 0},
+        {"id": "pceth", "label": "PC Ethernet (optional)", "status": "open", "evidence": "PROVEN-OFFLINE", "note": "Optional extra: all router work runs over Wi-Fi/Tailscale; a USB-Ethernet adapter is only needed for TFTP recovery", "path": "notes/software_ramboot_plan.md (P7)", "weight": 0}
+      ]
+    }
+  ]
+}

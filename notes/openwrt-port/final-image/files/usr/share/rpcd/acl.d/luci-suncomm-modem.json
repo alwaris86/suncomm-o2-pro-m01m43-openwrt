@@ -1,0 +1,12 @@
+{
+	"luci-suncomm-modem": {
+		"description": "Suncomm O2 Pro status page: read-only modem info (IMEI, signal) via ModemManager",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/bin/mmcli -m any -J": [ "exec" ],
+				"/usr/bin/mmcli -m any --signal-get -J": [ "exec" ]
+			}
+		}
+	}
+}

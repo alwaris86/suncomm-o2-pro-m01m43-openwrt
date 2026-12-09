@@ -1,0 +1,133 @@
+#!/bin/sh
+# Suncomm O2 Pro automatic 5G load test (T21 freeze hunt). Started once by suncomm-diag when /etc/suncomm-loadtest.auto
+# exists and data works. Writes into the current black-box folder (loadtest.txt + snapshots).
+# DR5:  real client (the owner's PC, Wi-Fi, IPv4+IPv6, Speedtest) froze above ~100 Mbit/s: MHI downlink channel stopped.
+# DR6:  router-local downloads 198-321 Mbit/s, no freeze.
+# DR7c: "pretend LAN device" (netns "cl" + veth in br-lan), IPv4 via NAT, 120 avg / 233 peak, no freeze.
+# DR8 (this): the pretend device also gets IPv6 (SLAAC from br-lan, forwarded WITHOUT NAT like the owner's PC), plus a
+#       nearby server (Vultr Singapore, like Speedtest picks a near server). Uploads dropped (no script-friendly upload server).
+# DR9 (speed ideas 2+3): patch 958 (mhi_wwan_mbim -> gro_cells = NAPI + GRO) compared at runtime with GRO off/on
+#       (ethtool -K wwan0 gro), then software flow offloading switched on again with forwarded load: does the T20 stall
+#       come back? (stall = pretend device loses data while the router still has it -> evidence + offloading off again).
+# Phases (60 s each, every stream re-downloads/uploads until the 60 s are over, then a data check):
+#   V4   forwarded IPv4, 8 near streams (Vultr Singapore)
+#   O6   forwarded IPv6, 12 streams (OVH)
+#   S    "Speedtest-like": forwarded 8 near IPv4 + 8 IPv6 at once
+#   L    router-local IPv4, 8 far streams (control)
+# After a freeze: recoveries R1 ifup wwan, R2 rebind mhi_wwan_mbim + ifup; a phase that ends dead stops the test.
+# Lessons: busybox "timeout" runs its own mini "ip" applet for a bare "ip" -> always /sbin/ip (DR7b);
+#          with /sbin/ip the namespace's resolv.conf (192.168.100.1) works, so host names are fine.
+# At the end: RESULT line, then (unless /etc/suncomm-diag.nofallback) fw_setenv fb_fell yes + reboot -> stock.
+DEV=wwan0
+B=$(ls -d /overlay/diag/boot_* | sort -t_ -k2 -n | tail -1)
+L=$B/loadtest.txt
+NS="/sbin/ip netns exec cl"
+FAR="http://proof.ovh.net/files/100Mb.dat http://speedtest.tele2.net/100MB.zip"
+# DR8 lesson: Cloudflare answered 403 to scripted downloads and tele2 refused connections from the pretend device -> use
+# public test files meant for scripts: Vultr Singapore (near, IPv4) and OVH (IPv4+IPv6, https).
+NEAR="https://sgp-ping.vultr.com/vultr.com.100MB.bin"
+V6="https://proof.ovh.net/files/100Mb.dat"
+touch /tmp/suncomm-loadtest.running
+log() { echo "$(date +%T) up $(cut -d. -f1 /proc/uptime)s $*" | tee -a $L | logger -t suncomm-loadtest; sync; }
+up() { cut -d. -f1 /proc/uptime; }
+data_ok() { ping -c1 -W3 -I $DEV 1.1.1.1 >/dev/null 2>&1 || ping -c1 -W3 -I $DEV 8.8.8.8 >/dev/null 2>&1; }
+wait_data() { i=0; while [ $i -lt ${1:-12} ]; do data_ok && return 0; sleep 5; i=$((i+1)); done; return 1; }
+mhistate() { grep -E 'M0:|MHI state' /sys/kernel/debug/mhi/mhi0/states 2>/dev/null | tr '\n' ' '; }
+st() { cat /sys/class/net/$1/statistics/$2 2>/dev/null || echo 0; }
+
+client_setup() {
+	/sbin/ip netns add cl || return 1
+	/sbin/ip link add vcl0 type veth peer name vcl || return 1
+	/sbin/ip link set vcl netns cl
+	/sbin/ip link set vcl0 master br-lan; /sbin/ip link set vcl0 up
+	$NS sysctl -qw net.ipv6.conf.vcl.accept_ra=1 net.ipv6.conf.vcl.autoconf=1 2>/dev/null
+	$NS /sbin/ip link set lo up
+	$NS /sbin/ip addr add 192.168.100.250/24 dev vcl
+	$NS /sbin/ip link set vcl up
+	$NS /sbin/ip route add default via 192.168.100.1
+	mkdir -p /etc/netns/cl; echo "nameserver 192.168.100.1" > /etc/netns/cl/resolv.conf
+	i=0; while [ $i -lt 15 ]; do $NS /sbin/ip -6 addr show dev vcl scope global | grep -q inet6 && break; sleep 2; i=$((i+1)); done
+	$NS ping -c2 -W3 1.1.1.1 >/dev/null 2>&1
+}
+client_ok() { $NS ping -c1 -W3 1.1.1.1 >/dev/null 2>&1; }
+
+# job <count> <where: r|c> <ip: 4|6> <get|put> <urls...> : sustained 60-s streams in the background
+job() {
+	n=$1; w=$2; v=$3; m=$4; shift 4; P=""; [ $w = c ] && P=$NS
+	k=0
+	while [ $k -lt $n ]; do
+		for u in "$@"; do
+			[ $k -ge $n ] && break; k=$((k+1))
+			if [ $m = put ]; then A="--post-file=/tmp/lt_up.bin"; else A=""; fi
+			( end=$(( $(up) + 60 )); while [ $(up) -lt $end ]; do
+				timeout $(( end - $(up) + 1 )) $P uclient-fetch -$v -q $A -O /dev/null "$u" >/dev/null 2>&1 || sleep 1; done ) >/dev/null 2>&1 &
+		done
+	done
+}
+recover() {
+	log "R1: ifup wwan"; ifup wwan; wait_data 18 && { log "R1 WORKED"; return 0; }
+	log "R1 failed"; /usr/sbin/suncomm-diag snap R1_failed
+	M=$(ls /sys/bus/mhi/drivers/mhi_wwan_mbim/ 2>/dev/null | grep IP_HW0 | head -1)
+	if [ -n "$M" ]; then
+		log "R2: rebind mhi_wwan_mbim $M"
+		echo "$M" > /sys/bus/mhi/drivers/mhi_wwan_mbim/unbind; sleep 3; echo "$M" > /sys/bus/mhi/drivers/mhi_wwan_mbim/bind; sleep 5
+		ifup wwan; wait_data 18 && { log "R2 WORKED"; return 0; }
+		log "R2 failed"; /usr/sbin/suncomm-diag snap R2_failed
+	else log "R2 skipped (no IP_HW0 device bound)"; fi
+	return 1
+}
+phase() {   # phase <name> "<job args>" ["<job args>" ...]   -> prints ok / freeze-recovered / freeze-dead
+	name=$1; shift
+	log "== phase $name start: $*; MHI $(mhistate)"
+	r0=$(st $DEV rx_bytes); t0=$(st $DEV tx_bytes); f0=$(st vcl0 tx_bytes)
+	for j in "$@"; do job $j; done
+	sleep 63; killall uclient-fetch 2>/dev/null
+	r1=$(st $DEV rx_bytes); t1=$(st $DEV tx_bytes); f1=$(st vcl0 tx_bytes)
+	log "phase $name: wwan0 down $(( (r1 - r0) * 8 / 60000000 )) / up $(( (t1 - t0) * 8 / 60000000 )) Mbit/s avg, to pretend device $(( (f1 - f0) * 8 / 60000000 )) Mbit/s, drops $(st $DEV rx_dropped); MHI $(mhistate)"
+	sleep 5
+	if data_ok && ! client_ok && [ -n "$FWDCHK" ]; then
+		log "phase $name: FORWARD STALL (router has data, pretend device not)"; /usr/sbin/suncomm-diag snap fwdstall_$name >/dev/null
+		{ nft list flowtables; conntrack -C; cat /proc/sys/net/netfilter/nf_conntrack_count; } > $B/fwdstall_$name.txt 2>&1
+		echo stall; return 0
+	fi
+	if data_ok; then log "phase $name: NO FREEZE"; echo ok; return 0; fi
+	log "phase $name: FREEZE after load"; /usr/sbin/suncomm-diag snap freeze_$name >/dev/null
+	if recover; then echo freeze-recovered; else echo freeze-dead; fi
+}
+pre() {   # pre <label> <command...> : one short try, output into the log
+	lbl=$1; shift
+	o=$(timeout 12 "$@" 2>&1 | tail -2 | tr '\n' ' '); log "preflight $lbl: ${o:-(no output)}"
+}
+
+log "loadtest start (DR9: GRO off/on, flow offloading on)"
+wait_data 24 || { log "no data before the test - abort"; rm -f /tmp/suncomm-loadtest.running; exit 1; }
+if client_setup; then log "pretend device ready: $($NS /sbin/ip -br addr show dev vcl 2>&1 | tr -s ' ')"
+else log "pretend device setup FAILED: $(/sbin/ip netns list 2>&1 | tr '\n' ' ')"; fi
+log "pretend device IPv6 route: $($NS /sbin/ip -6 route show default 2>&1 | tr '\n' ' ')"
+pre ping6 $NS ping -6 -c2 -W3 2606:4700:4700::1111
+pre near4 $NS uclient-fetch -4 -O /dev/null "$NEAR"
+pre ovh6 $NS uclient-fetch -6 -O /dev/null "$V6"
+sleep 15
+RES=""
+run() { r=$(phase "$@" | tail -1); RES="$RES $1=$r"; [ "$r" = freeze-dead ] && return 1; client_ok || log "pretend device lost IPv4 internet after $1 (router data ok)"; sleep 10; return 0; }
+gro() { ethtool -K $DEV gro $1 >/dev/null 2>&1; log "wwan0 GRO $1: $(ethtool -k $DEV 2>/dev/null | grep generic-receive-offload)"; }
+offload() { uci set firewall.@defaults[0].flow_offloading=$1; uci commit firewall; /etc/init.d/firewall reload >/dev/null 2>&1; sleep 3
+	log "flow_offloading=$1: $(nft list flowtables 2>/dev/null | tr -s ' 
+' ' ' | cut -c1-160)"; }
+FWDCHK=1
+gro off; run G0 "8 c 4 get $NEAR" &&
+gro on;  run G1 "8 c 4 get $NEAR" &&
+run G1S "8 c 4 get $NEAR" "8 c 6 get $V6" &&
+run G1L "8 r 4 get $FAR" &&
+offload 1 && run O1 "8 c 4 get $NEAR" &&
+run O1S "8 c 4 get $NEAR" "8 c 6 get $V6"
+offload 0
+log "RESULT:$RES"
+echo "LOADTEST:$RES" >> $B/RESULT
+/usr/sbin/suncomm-diag snap loadtest_end >/dev/null
+rm -f /tmp/suncomm-loadtest.running
+if [ -e /etc/suncomm-diag.nofallback ]; then log "staying on OpenWrt (nofallback)"; exit 0; fi
+log "done -> fw_setenv fb_fell yes + reboot (back to stock)"
+m=$(grep '"0:APPSBLENV"' /proc/mtd | cut -d: -f1)
+[ -n "$m" ] && echo "/dev/$m 0x0 0x10000 0x10000" > /etc/fw_env.config
+fw_setenv fb_fell yes; sync; sleep 2; reboot; sleep 90; reboot -f

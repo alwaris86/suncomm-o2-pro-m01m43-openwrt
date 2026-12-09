@@ -1,0 +1,31 @@
+#!/bin/sh /etc/rc.common
+# Suncomm O2 Pro: make sure the 5G modem (Quectel RM520N-GL, PCI 17cb:0308) is on PCIe before the network starts.
+# Finding (DR11, 2026-12-06): U-Boot powers the modem (rb_modem_on) only just before the kernel; the kernel's PCIe probe
+# at ~1.3 s always logs "qcom-pcie: Device not found" (link not up yet). In DR5-DR10 the modem still appeared 0.1 s later
+# during the bus scan, in DR11 it did not -> no modem at all for the whole boot. The PCIe controller keeps training the
+# link after probe, so a bus rescan finds the modem once it is ready. Runs before uci-defaults' first-boot settings
+# (boot = START 10) so they see the modem. Logged to syslog; no effect when the modem is already there.
+
+START=09
+
+modem_present() {
+	for d in /sys/bus/pci/devices/*; do
+		[ "$(cat $d/vendor 2>/dev/null)" = 0x17cb ] && [ "$(cat $d/device 2>/dev/null)" = 0x0308 ] && return 0
+	done
+	return 1
+}
+
+start() {
+	modem_present && return 0
+	i=0
+	while [ $i -lt 15 ]; do
+		i=$((i + 1))
+		echo 1 > /sys/bus/pci/rescan 2>/dev/null
+		sleep 1
+		if modem_present; then
+			logger -t suncomm-modem-pcie "modem was missing after kernel PCIe probe; found by PCI rescan #$i"
+			return 0
+		fi
+	done
+	logger -t suncomm-modem-pcie "modem NOT on PCIe after 15 rescans (power the router off/on)"
+}

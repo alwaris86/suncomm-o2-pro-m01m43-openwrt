@@ -1,0 +1,31 @@
+From: Suncomm O2 Pro port
+Subject: [PATCH] net: dsa: realtek: rtl8365mb: accept all family D revisions
+
+The Suncomm O2 Pro switch (marked RTL8367SC) reports chip id 0x6642 with
+revision 0x0050; the family D entry only matched revision 0x0010
+(RTL8367S-VB). The OpenWrt RAM test on the real router logged:
+  rtl8365mb-mdio 90000.mdio-1:1d: unrecognized switch (id=0x6642, ver=0x0050)
+The stock vendor driver accepts the die by chip id alone, so match family D
+entries by chip id and log the revision.
+
+--- a/drivers/net/dsa/realtek/rtl8365mb_main.c	2026-11-30 13:00:21.037718600 +0000
++++ b/drivers/net/dsa/realtek/rtl8365mb_main.c	2026-11-30 13:00:21.053718590 +0000
+@@ -3732,7 +3732,17 @@
+ 	for (i = 0; i < ARRAY_SIZE(rtl8365mb_chip_infos); i++) {
+ 		const struct rtl8365mb_chip_info *ci = &rtl8365mb_chip_infos[i];
+ 
+-		if (ci->chip_id == chip_id && ci->chip_ver == chip_ver) {
++		/* Family D (RTL8367D die, chip id 0x6642) exists in several silicon
++		 * revisions: 0x0010 (RTL8367S-VB, TP-Link EX511 v2) and 0x0050
++		 * (marked RTL8367SC, Suncomm O2 Pro). The vendor driver accepts the
++		 * die by chip id alone, so match family D entries by id. */
++		if (ci->chip_id == chip_id &&
++		    (ci->chip_ver == chip_ver ||
++		     ci->family == RTL8365MB_FAMILY_D)) {
++			if (ci->chip_ver != chip_ver)
++				dev_info(priv->dev,
++					 "family D chip id 0x%04x, revision 0x%04x (table 0x%04x)\n",
++					 chip_id, chip_ver, ci->chip_ver);
+ 			mb->chip_info = ci;
+ 			break;
+ 		}

@@ -1,0 +1,15 @@
+# Suncomm O2 Pro: same as stock "ttl" feature (uci ttl.ttl: ifname rmnet_mhi0.1, val 64, valv6 64).
+# Stock rule (iptables mangle POSTROUTING): -o rmnet_mhi0.1 ! -p icmp -j TTL --ttl-set 64.
+# Stock does NOT apply valv6 (no ip6tables rule); here IPv6 hop limit is set too, so IPv6 relay
+# traffic from LAN devices looks the same as the router's own.
+# OpenWrt modem data netdev: wwan0 (mhi_wwan_mbim, main image) or qmapmux0_0 (plan B); wildcards cover a second session.
+# fw4 includes this file inside "table inet fw4".
+chain suncomm_ttl {
+	type filter hook postrouting priority mangle; policy accept;
+	oifname "wwan*" meta nfproto ipv4 meta l4proto != icmp ip ttl set 64
+	oifname "wwan*" meta nfproto ipv6 meta l4proto != ipv6-icmp ip6 hoplimit set 64
+	# plan B (QMI + QMAP): ModemManager's rmnet link "qmapmux0_0". DR11c (2026-12-06): without this rule LAN devices left
+	# with TTL 127 -> Speedtest worked (~270 Mbit/s) but ordinary websites did not load (operator treats it as tethering)
+	oifname "qmapmux*" meta nfproto ipv4 meta l4proto != icmp ip ttl set 64
+	oifname "qmapmux*" meta nfproto ipv6 meta l4proto != ipv6-icmp ip6 hoplimit set 64
+}

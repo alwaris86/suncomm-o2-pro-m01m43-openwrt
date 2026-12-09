@@ -1,0 +1,19 @@
+
+define Device/suncomm_o2
+	$(call Device/FitImage)
+	$(call Device/UbiFit)
+	DEVICE_VENDOR := Suncomm
+	DEVICE_MODEL := O2
+	BLOCKSIZE := 128k
+	PAGESIZE := 2048
+	SUBPAGESIZE := 2048
+	VID_HDR_OFFSET := 2048
+	SOC := ipq5018
+	DEVICE_DTS := ipq5018-suncomm-o2
+	DEVICE_DTS_CONFIG := config@mp03.5-c1
+	DEVICE_PACKAGES := ath11k-firmware-ipq5018-qcn6122 \
+		kmod-dsa-rtl8365mb \
+		kmod-mhi-pci-generic kmod-mhi-wwan-ctrl kmod-mhi-wwan-mbim umbim \
+		kmod-usb-serial-option kmod-usb-net-qmi-wwan uqmi
+endef
+TARGET_DEVICES += suncomm_o2

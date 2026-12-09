@@ -1,0 +1,15 @@
+name: Idea or question
+description: Suggest an improvement, share knowledge about IPQ5018 / RTL8367S / RM520N-GL, or ask a question.
+title: "[idea] <short title>"
+labels: ["idea"]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea or question
+    validations:
+      required: true
+  - type: textarea
+    id: refs
+    attributes:
+      label: References (links, other routers, forum threads)

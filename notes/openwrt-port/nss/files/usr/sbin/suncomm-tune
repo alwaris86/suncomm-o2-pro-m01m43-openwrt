@@ -1,0 +1,51 @@
+#!/bin/sh
+# Plan C matrix test (owner 2026-12-07: "combine NSS with the balancing"). Runtime-only settings, nothing is saved:
+# a reboot returns to the image defaults (RPS cpu0, GRO off on wwan0, schedutil).
+#   suncomm-tune A   NSS only          : wwan0 RPS off, GRO off, CPU governor schedutil (OpenWrt default)
+#   suncomm-tune B   NSS + balancing   : wwan0 RPS cpu0 (modem IRQs on cpu1), GRO off, schedutil
+#   suncomm-tune C   B + full speed    : as B, governor performance (1008 MHz fixed, like stock)
+#   suncomm-tune D   C + GRO on        : as C, GRO on on wwan0 (NSS 0154 hands GRO packets to the host stack)
+#   suncomm-tune sample [s]            : per-core busy/softirq %, wwan0 Mbit/s, NSS/ECM counters over s seconds (10)
+#   suncomm-tune show                  : current settings
+dev=wwan0
+gov() { for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor; do echo "$1" > "$c" 2>/dev/null; done; }
+rps() { for q in /sys/class/net/$dev/queues/rx-*/rps_cpus; do echo "$1" > "$q" 2>/dev/null; done; }
+irq_modem_cpu1() { for i in $(grep -iE 'mhi|pcie|msi' /proc/interrupts | cut -d: -f1 | tr -d ' '); do echo 2 > /proc/irq/$i/smp_affinity 2>/dev/null; done; }
+show() {
+	echo "profile=$(cat /tmp/suncomm-tune.profile 2>/dev/null || echo default) rps=$(cat /sys/class/net/$dev/queues/rx-0/rps_cpus 2>/dev/null)" \
+	     "gro=$(ethtool -k $dev 2>/dev/null | sed -n 's/^generic-receive-offload: //p')" \
+	     "gov=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor) freq=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq)" \
+	     "flowtable=$(nft list flowtables 2>/dev/null | grep -c flowtable)"
+}
+sample() {
+	s=${1:-10}
+	set -- $(grep -E '^cpu[01] ' /proc/stat | tr '\n' ' '); a0="$*"
+	r0=$(cat /sys/class/net/$dev/statistics/rx_bytes)
+	sleep "$s"
+	set -- $(grep -E '^cpu[01] ' /proc/stat | tr '\n' ' '); a1="$*"
+	r1=$(cat /sys/class/net/$dev/statistics/rx_bytes)
+	echo "$a0" "$a1" | awk -v s="$s" '{
+		# fields: cpuN user nice system idle iowait irq softirq steal guest guest_nice (x2 cores, x2 samples)
+		for (c = 0; c < 2; c++) { o = c * 11; n = 22 + c * 11
+			t0 = 0; t1 = 0; for (i = 2; i <= 9; i++) { t0 += $(o + i); t1 += $(n + i) }
+			busy = (t1 - t0) - (($(n + 5) + $(n + 6)) - ($(o + 5) + $(o + 6)))
+			si = $(n + 8) - $(o + 8)
+			printf "cpu%d busy %d%% softirq %d%%  ", c, 100 * busy / (t1 - t0), 100 * si / (t1 - t0) } }'
+	echo "wwan0 $(( (r1 - r0) * 8 / s / 1000000 )) Mbit/s"
+	f=/sys/kernel/debug/ecm/ecm_db/connection_count_simple; [ -r $f ] && echo "ecm connections: $(cat $f | tr '\n' ' ')"
+	for f in /sys/kernel/debug/qca-nss-drv/stats/ipv4 /sys/kernel/debug/qca-nss-drv/stats/rmnet_rx; do
+		[ -r $f ] && { echo "== $f"; grep -iE 'accel|hit|exception|rx_packets|tx_packets|create|flush|evict' $f | head -14; }
+	done
+}
+case "$1" in
+	A) rps 0; ethtool -K $dev gro off; gov schedutil ;;
+	B) rps 1; irq_modem_cpu1; ethtool -K $dev gro off; gov schedutil ;;
+	C) rps 1; irq_modem_cpu1; ethtool -K $dev gro off; gov performance ;;
+	D) rps 1; irq_modem_cpu1; ethtool -K $dev gro on; gov performance ;;
+	sample) sample "$2"; exit 0 ;;
+	show) show; exit 0 ;;
+	*) sed -n '2,12p' "$0"; exit 1 ;;
+esac
+echo "$1" > /tmp/suncomm-tune.profile
+logger -t suncomm-tune "profile $1: $(show)"
+show

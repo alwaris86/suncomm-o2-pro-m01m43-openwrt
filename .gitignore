@@ -1,0 +1,54 @@
+# Suncomm O2 Pro -> OpenWrt: WHITELIST. Everything is ignored unless explicitly allowed below.
+# Never commit: flash backups, firmware images, recon dumps, photos, secrets (settings json,
+# WiFi/VPN keys, IMEI/ICCID), large build output.
+/*
+
+# --- allowed top-level files ---
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/STATUS.md
+!/CLAUDE.md
+!/suncomm_run.py
+!/suncomm_config.py
+!/suncomm_openwrt_recon.py
+!/setup_settings.bat
+!/suncomm_openwrt_recon_run.bat
+!/docs/
+!/LICENSE
+!/SECURITY.md
+!/CONTRIBUTING.md
+!/CODE_OF_CONDUCT.md
+!/CHANGELOG.md
+!/.github/
+
+# --- allowed folder: notes (text only) ---
+!/notes/
+/notes/tools/pylib/
+/notes/upstream/
+/notes/*.bak_*
+
+# --- never, anywhere ---
+**/__pycache__/
+*.pyc
+suncomm_settings.json
+*.bin
+*.itb
+*.ubi
+*.img
+*.dtb
+*.ko
+*.pcap
+*.pcapng
+*.tar
+*.tar.gz
+*.tgz
+*.zip
+*.pdf
+*.jpg
+*.jpeg
+*.png
+*.log
+mtd_backup/
+recon/
+photos/

@@ -1,0 +1,13 @@
+TEST IMAGE ONLY (ramtest2, Suncomm O2 Pro WAN diagnosis runs 19+): allow writing switch registers through
+regmap debugfs (/sys/kernel/debug/regmap/<dev>/registers, "reg val" in hex). NEVER in the final image.
+
+--- a/drivers/base/regmap/regmap-debugfs.c
++++ b/drivers/base/regmap/regmap-debugfs.c
+@@ -291,6 +291,6 @@
+ }
+ 
+-#undef REGMAP_ALLOW_WRITE_DEBUGFS
++#define REGMAP_ALLOW_WRITE_DEBUGFS
+ #ifdef REGMAP_ALLOW_WRITE_DEBUGFS
+ /*
+  * This can be dangerous especially when we have clients such as

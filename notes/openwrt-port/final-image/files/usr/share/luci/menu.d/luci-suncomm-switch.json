@@ -1,0 +1,13 @@
+{
+	"admin/system/suncomm_switch": {
+		"title": "Firmware switch",
+		"order": 85,
+		"action": {
+			"type": "view",
+			"path": "suncomm/switch"
+		},
+		"depends": {
+			"acl": [ "luci-suncomm-switch" ]
+		}
+	}
+}

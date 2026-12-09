@@ -1,0 +1,7 @@
+#!/bin/sh
+# Version label (owner 2026-12-08): show which Suncomm build runs on the Status page ("Firmware Version") and at login.
+[ -s /etc/suncomm-build ] || exit 0
+L=$(cat /etc/suncomm-build)
+grep -q "$L" /etc/openwrt_release 2>/dev/null || sed -i "s|^DISTRIB_DESCRIPTION='\(.*\)'|DISTRIB_DESCRIPTION='\1 · $L'|" /etc/openwrt_release
+grep -q "$L" /etc/banner 2>/dev/null || printf ' %s\n -----------------------------------------------------\n' "$L" >> /etc/banner
+exit 0

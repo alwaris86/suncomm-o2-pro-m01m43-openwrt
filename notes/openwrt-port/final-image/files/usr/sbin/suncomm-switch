@@ -1,0 +1,47 @@
+#!/bin/sh
+# Suncomm O2 Pro firmware switch, OpenWrt side (the owner 2026-12-05): "Start Suncomm".
+#   suncomm-switch status        which firmware starts next time (reads the U-Boot settings only)
+#   suncomm-switch stock         next start = Suncomm 3.4.2 (sets fb_fell=yes), then restarts in 5 s
+#   suncomm-switch stock --no-reboot   only set it, restart later yourself
+# How it works (install design v2, rehearsed 2026-12-01): the U-Boot settings block env_install_v2 in NOR 0:APPSBLENV starts
+# OpenWrt from slot A unless fb_fell=yes; with fb_fell=yes U-Boot runs plain "bootipq" = stock 3.4.2 from slot B.
+# Only that one setting changes. Neither firmware half is written. Back to OpenWrt: the "Start OpenWrt" button on the Suncomm
+# side (notes/openwrt-port/stock-switch/), which writes env_install_v2 back (fb_count 0, no fb_fell).
+# Used by LuCI: System > Firmware switch (view/suncomm/switch.js).
+
+envcfg() {
+	m=$(grep '"0:APPSBLENV"' /proc/mtd | cut -d: -f1)
+	[ -n "$m" ] || { echo "ERROR: 0:APPSBLENV not found"; return 1; }
+	[ "$(cat /sys/class/mtd/$m/size 2>/dev/null)" = 65536 ] || { echo "ERROR: 0:APPSBLENV has an unexpected size"; return 1; }
+	echo "/dev/$m 0x0 0x10000 0x10000" > /etc/fw_env.config
+}
+
+status() {
+	envcfg || return 1
+	fell=$(fw_printenv -n fb_fell 2>/dev/null); cnt=$(fw_printenv -n fb_count 2>/dev/null)
+	if ! fw_printenv -n fb_owrt >/dev/null 2>&1; then echo "next=unknown (this is not an env-boot install)"; return 1; fi
+	if [ "$fell" = yes ]; then echo "next=suncomm"; else echo "next=openwrt"; fi
+	echo "fb_count=${cnt:-unset} fb_fell=${fell:-unset}"
+}
+
+case "$1" in
+status)
+	status
+	;;
+stock)
+	envcfg || exit 1
+	fw_printenv -n fb_owrt >/dev/null 2>&1 || { echo "ERROR: not an env-boot install - nothing changed"; exit 1; }
+	fw_setenv fb_fell yes || { echo "ERROR: fw_setenv failed - nothing changed"; exit 1; }
+	sync
+	[ "$(fw_printenv -n fb_fell 2>/dev/null)" = yes ] || { echo "ERROR: read-back failed (fb_fell is not yes)"; exit 1; }
+	logger -t suncomm-switch "next start = Suncomm 3.4.2 (fb_fell=yes)"
+	echo "OK: next start = Suncomm"
+	if [ "$2" != --no-reboot ]; then
+		echo "restarting in 5 s"
+		( sleep 5; reboot ) </dev/null >/dev/null 2>&1 &
+	fi
+	;;
+*)
+	echo "usage: suncomm-switch status | stock [--no-reboot]"; exit 2
+	;;
+esac

@@ -1,0 +1,50 @@
+#!/bin/sh
+# Overclock ladder test (owner 2026-12-07). Runtime only, in an OpenWrt TEST session on the spare slot.
+# Steps: 1296 (reference) -> 1392 -> 1488 MHz, STEP_S seconds each, both cores loaded with a checksum workload
+# (detects wrong results = silent errors) + temperature/frequency log every 10 s.
+# Stop rules (back to 1296 at once): temperature >= 90 C, any checksum mismatch, kernel oops/BUG in dmesg.
+# A hang or crash -> watchdog reboot -> U-Boot fallback returns to stock (black box keeps this log).
+# Log: /overlay/diag/octest.txt (flash, survives the reboot). At the end: fb_fell yes + reboot -> stock.
+LOG=/overlay/diag/octest.txt; STEP_S=${STEP_S:-480}; TMAX=90
+CPUF=/sys/devices/system/cpu/cpu0/cpufreq
+log() { echo "$(date +%T) up $(cut -d' ' -f1 /proc/uptime)s $*" >> $LOG; sync; }
+temp() { cat /sys/class/thermal/thermal_zone*/temp | sort -n | tail -1 | awk '{print int($1/1000)}'; }
+setf() {   # fix both cores at $1 kHz
+	[ "$1" -gt 1296000 ] && echo 1 > /sys/devices/system/cpu/cpufreq/boost
+	for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do echo performance > $c/scaling_governor; echo $1 > $c/scaling_max_freq; echo $1 > $c/scaling_min_freq 2>/dev/null; done
+	[ "$1" -le 1296000 ] && echo 0 > /sys/devices/system/cpu/cpufreq/boost
+}
+safe() { for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do echo 1008000 > $c/scaling_min_freq; echo 1296000 > $c/scaling_max_freq; done; echo 0 > /sys/devices/system/cpu/cpufreq/boost; }
+# workload: 24 MB random file, its sha256 is computed once at 1008/1296 MHz (reference), then repeatedly on 2 cores
+dd if=/dev/urandom of=/tmp/oc.bin bs=1M count=24 2>/dev/null
+setf 1296000; REF=$(sha256sum /tmp/oc.bin | cut -c1-64)
+log "start: available $(cat $CPUF/scaling_available_frequencies) boost-steps $(cat $CPUF/scaling_boost_frequencies 2>/dev/null) ref ${REF%${REF#????????}}"
+work() { while [ ! -e /tmp/oc.stop ]; do h=$(sha256sum /tmp/oc.bin | cut -c1-64); [ "$h" = "$REF" ] || echo bad >> /tmp/oc.bad; echo x >> /tmp/oc.n$1; done; }
+rm -f /tmp/oc.stop /tmp/oc.bad /tmp/oc.n*
+work 0 & work 1 &
+dm0=$(dmesg | grep -ciE 'oops|BUG:|Unable to handle|Internal error|rcu.*stall')
+result=""
+for f in 1296000 1392000 1488000; do
+	setf $f; sleep 2; real=$(cat $CPUF/cpuinfo_cur_freq 2>/dev/null || cat $CPUF/scaling_cur_freq)
+	log "STEP $((f/1000)) MHz: set, clock reads $((real/1000)) MHz, temp $(temp) C"
+	t=0; why=""
+	[ "$real" = "$f" ] || { log "STEP $((f/1000)) MHz NOT REACHED (clock $((real/1000)) MHz) -> stop"; result="$result $((f/1000))=NOT-REACHED"; break; }
+	while [ $t -lt $STEP_S ]; do
+		sleep 10; t=$((t + 10)); T=$(temp)
+		n=$(( $(cat /tmp/oc.n0 2>/dev/null | wc -l) + $(cat /tmp/oc.n1 2>/dev/null | wc -l) ))
+		[ $((t % 60)) = 0 ] && log "  $((f/1000)) MHz t=${t}s temp ${T} C checksums $n bad $(cat /tmp/oc.bad 2>/dev/null | wc -l)"
+		[ "$T" -ge $TMAX ] && { why="temperature ${T} C"; break; }
+		[ -s /tmp/oc.bad ] && { why="CHECKSUM MISMATCH (silent error)"; break; }
+		[ "$(dmesg | grep -ciE 'oops|BUG:|Unable to handle|Internal error|rcu.*stall')" -gt "$dm0" ] && { why="kernel error"; break; }
+	done
+	if [ -n "$why" ]; then log "STEP $((f/1000)) MHz FAILED: $why -> back to 1296"; result="$result $((f/1000))=FAIL"; break; fi
+	log "STEP $((f/1000)) MHz PASSED ($STEP_S s, $(cat /tmp/oc.n0 /tmp/oc.n1 2>/dev/null | wc -l) checksums, max temp now $(temp) C)"
+	result="$result $((f/1000))=ok"; rm -f /tmp/oc.n0 /tmp/oc.n1
+done
+touch /tmp/oc.stop; safe; sleep 3; rm -f /tmp/oc.bin
+log "RESULT:$result"
+[ -e /etc/suncomm-diag.nofallback ] && exit 0
+# 2026-12-08 fix: use suncomm-switch (it writes /etc/fw_env.config first; a bare fw_setenv failed, so the router came back
+# into OpenWrt and only the U-Boot 3-start counter returned it to stock in rounds oc1/web5)
+log "done -> suncomm-switch stock: $(suncomm-switch stock --no-reboot 2>&1 | tr '\n' ' ')"
+sync; sleep 2; reboot; sleep 90; reboot -f

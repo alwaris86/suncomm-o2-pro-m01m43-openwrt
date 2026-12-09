@@ -1,0 +1,172 @@
+#!/bin/sh
+# Suncomm O2 Pro - first-boot settings for the FINAL OpenWrt image (runs once, then OpenWrt deletes it).
+# TEMPLATE: __SSID24__, __SSID5__, __WIFIKEY__, __ASUSMAC__ are filled in by notes/tools/make_firstboot.py
+# into a PRIVATE copy (recon/firstboot/, never in git). This file itself contains no secrets.
+# Root password: temporary 'admin' (H9, the owner 2026-12-01); suncomm-selftest warns until the owner changes it.
+
+# --- system ---------------------------------------------------------------------------------
+uci set system.@system[0].hostname='Suncomm-O2'
+uci set system.@system[0].zonename='Asia/Kuala Lumpur'
+uci set system.@system[0].timezone='<+08>-8'
+uci commit system
+
+# --- LAN: same address as stock; spread packet work over both CPU cores -----------------
+uci set network.lan.ipaddr='192.168.100.1'
+uci set network.lan.netmask='255.255.255.0'
+uci set network.lan.ip6assign='64'            # IPv6 method 1: put the operator /64 on the LAN
+uci set network.globals.packet_steering='1'
+
+# --- 5G modem via ModemManager (PCIe, Quectel RM520N-GL 17cb:0308) ----------------------
+# modem late on PCIe? rescan first (DR11); enabled for every later boot (START 09, before the network)
+[ -x /etc/init.d/suncomm-modem-pcie ] && { /etc/init.d/suncomm-modem-pcie enable; /etc/init.d/suncomm-modem-pcie start; }
+MODEM=''
+for d in /sys/bus/pci/devices/*; do
+	[ "$(cat $d/vendor 2>/dev/null)" = "0x17cb" ] && [ "$(cat $d/device 2>/dev/null)" = "0x0308" ] && MODEM=$(readlink -f $d)
+done
+# fallback: the modem's fixed place on the board (DR11: a late modem left wwan without a device for good)
+[ -n "$MODEM" ] || MODEM=/sys/devices/platform/soc@0/80000000.pcie/pci0001:00/0001:00:00.0/0001:01:00.0
+uci set network.wwan=interface
+uci set network.wwan.proto='modemmanager'
+uci set network.wwan.device="$MODEM"
+uci set network.wwan.apn='yes'
+uci set network.wwan.iptype='ipv4v6'
+uci set network.wwan.allowedmode='5g'         # KEEP: empty would reset the modem to "any" (undoes the 5G-only lock)
+uci set network.wwan.signalrate='10'
+uci set network.wwan.metric='10'
+uci commit network
+
+# firewall: modem interface goes into the WAN zone; no DMZ (the owner: not used)
+WANZ=$(uci show firewall | sed -n "s/^firewall\.\(@zone\[[0-9]*\]\)\.name='wan'$/\1/p" | head -1)
+[ -n "$WANZ" ] && { uci del_list firewall.$WANZ.network='wwan' 2>/dev/null; uci add_list firewall.$WANZ.network='wwan'; }
+# software flow offloading ON (phone2 2026-12-06: owner phone 80 -> 230 Mbit/s, 15-min PC load test 0 freezes). The T20
+# "offloading stalls" (2026-12-05) was the T21 MHI burst-mode freeze, fixed by kernel patch 962.
+uci set firewall.@defaults[0].flow_offloading='1'
+uci commit firewall
+
+# --- DHCP: same pool as stock; ASUS router keeps 192.168.100.73 -----------------------------
+uci set dhcp.lan.start='10'
+uci set dhcp.lan.limit='240'
+uci set dhcp.lan.leasetime='12h'
+uci set dhcp.asus=host
+uci set dhcp.asus.name='asus-router'
+uci set dhcp.asus.mac='__ASUSMAC__'
+uci set dhcp.asus.ip='192.168.100.73'
+uci commit dhcp
+
+# --- WiFi: same names/password as stock, WPA2/WPA3 + PMF, channels from the 2026-11-29 survey (2.4 GHz ch6 since 2026-12-08: ch1 had 10 neighbours, 45% busy) ----
+for r in $(uci show wireless | sed -n "s/^wireless\.\([^.]*\)=wifi-device$/\1/p"); do
+	band=$(uci -q get wireless.$r.band)
+	uci set wireless.$r.country='MY'
+	uci set wireless.$r.disabled='0'
+	if [ "$band" = "2g" ]; then
+		uci set wireless.$r.channel='6'; uci set wireless.$r.htmode='HE20'
+		SSID='__SSID24__'
+	else
+		uci set wireless.$r.channel='128'; uci set wireless.$r.htmode='HE160'   # DFS; if CAC fails, use 36 + HE80
+		SSID='__SSID5__'
+	fi
+	IF=default_$r
+	uci -q get wireless.$IF >/dev/null || { uci set wireless.$IF=wifi-iface; uci set wireless.$IF.device=$r; }
+	uci set wireless.$IF.disabled='0'   # OpenWrt main creates default_radioN with disabled=1 (dress rehearsal 2026-12-02)
+	uci set wireless.$IF.mode='ap'
+	uci set wireless.$IF.network='lan'
+	uci set wireless.$IF.ssid="$SSID"
+	uci set wireless.$IF.encryption='sae-mixed'
+	uci set wireless.$IF.key='__WIFIKEY__'
+	uci set wireless.$IF.ieee80211w='1'
+	# Tx power: stock and OpenWrt both run 2.4 GHz 27 dBm / 5 GHz 24 dBm (firmware board data, checked 2026-12-01).
+	# Global regdb MY lists 26 / 23 dBm EIRP; to follow it exactly, uncomment:
+	# [ "$band" = "2g" ] && uci set wireless.$r.txpower='26' || uci set wireless.$r.txpower='23'
+done
+uci commit wireless
+
+# --- front-panel signal lights (5G blue >= -105 dBm & SINR >= 10, else orange) -------------
+[ -x /etc/init.d/signal-leds ] && /etc/init.d/signal-leds enable
+# 2.4 GHz Wi-Fi starts at 130 s uptime (T9b: early 2.4 GHz start -> silent reset; proven runs 8-8e)
+[ -x /etc/init.d/wifi24-late ] && /etc/init.d/wifi24-late enable
+# boot confirmation for the U-Boot fallback counter (install design v2); also start it now, because
+# init scripts enabled during the first boot only run from the next boot on
+[ -x /etc/init.d/suncomm-bootok ] && { /etc/init.d/suncomm-bootok enable; /etc/init.d/suncomm-bootok start; }
+[ -x /etc/init.d/suncomm-diag ] && { /etc/init.d/suncomm-diag enable; /etc/init.d/suncomm-diag start; }   # black box: evidence on flash + auto return to stock on no data
+
+# --- connection watchdog (final-image README: restart the 5G link first, reboot only as last step)
+# The package default is a single "ping_reboot 6h 8.8.8.8". Found by the software smoke test S2, 2026-11-30.
+if [ -f /etc/config/watchcat ]; then
+	while uci -q delete watchcat.@watchcat[0]; do :; done
+	uci add watchcat watchcat >/dev/null
+	uci set watchcat.@watchcat[-1].mode='restart_iface'      # step 1: reconnect the 5G modem link
+	uci set watchcat.@watchcat[-1].interface='wwan'
+	uci set watchcat.@watchcat[-1].period='10m'
+	uci set watchcat.@watchcat[-1].pinghosts='1.1.1.1 8.8.8.8'
+	uci set watchcat.@watchcat[-1].pingperiod='60s'
+	uci set watchcat.@watchcat[-1].unlockbands='0'           # KEEP 0: 1 would undo the 5G-only band lock
+	uci add watchcat watchcat >/dev/null
+	uci set watchcat.@watchcat[-1].mode='ping_reboot'        # step 2 (last resort): reboot after 6 h offline
+	uci set watchcat.@watchcat[-1].period='6h'
+	uci set watchcat.@watchcat[-1].pinghosts='1.1.1.1 8.8.8.8'
+	uci set watchcat.@watchcat[-1].forcedelay='30'
+	uci commit watchcat
+fi
+
+# --- SQM: less lag while the connection is busy (E7, the owner 2026-12-05) ---------------------
+# Upload only (cake on wwan0 egress). download=0 = no ingress shaping: shaping 120-320 Mbit/s of download through
+# an IFB would cost the CPU time we need for speed (T21), and the download queue sits in the carrier network anyway.
+# upload=20000 kbit: measured upload 13-31 Mbit/s (stock 13-26, DR3 31) -> starting value; tune at home with a
+# bufferbloat test (LuCI: Network > SQM QoS). nat + dual-srchost = fair share per LAN device behind NAT;
+# ack-filter = upload ACKs of a big download do not crowd out other traffic.
+if [ -f /etc/config/sqm ]; then
+	while uci -q delete sqm.@queue[0]; do :; done
+	uci set sqm.wwan=queue
+	uci set sqm.wwan.enabled='1'
+	uci set sqm.wwan.interface='wwan0'
+	uci set sqm.wwan.download='0'
+	uci set sqm.wwan.upload='20000'
+	uci set sqm.wwan.qdisc='cake'
+	uci set sqm.wwan.script='piece_of_cake.qos'
+	uci set sqm.wwan.linklayer='none'
+	uci set sqm.wwan.qdisc_advanced='1'
+	uci set sqm.wwan.squash_dscp='1'
+	uci set sqm.wwan.squash_ingress='1'
+	uci set sqm.wwan.ingress_ecn='ECN'
+	uci set sqm.wwan.egress_ecn='NOECN'
+	uci set sqm.wwan.qdisc_really_really_advanced='1'
+	uci set sqm.wwan.eqdisc_opts='nat dual-srchost ack-filter'
+	uci commit sqm
+	/etc/init.d/sqm enable
+fi
+
+# --- data usage per device (E27, the owner 2026-12-05): nlbwmon, LuCI "Bandwidth Monitor" ------
+# Package default keeps the database in /var/lib (RAM) -> lost at every power-off. Keep it on flash instead;
+# save every 6 h (a few KB, negligible flash wear) and on every clean reboot; monthly period from day 1.
+if [ -f /etc/config/nlbwmon ]; then
+	uci set nlbwmon.@nlbwmon[0].database_directory='/etc/nlbwmon'
+	uci set nlbwmon.@nlbwmon[0].commit_interval='6h'
+	uci set nlbwmon.@nlbwmon[0].database_interval='1'
+	uci set nlbwmon.@nlbwmon[0].database_compress='1'
+	uci commit nlbwmon
+	mkdir -p /etc/nlbwmon
+fi
+
+# --- Suncomm driver store (the owner 2026-12-05, option B): our own signed feed with ALL driver packages for THIS kernel ---
+# Official driver packages do not fit our kernel (vermagic differs); the store folder is named after the kernel
+# fingerprint, so an image can only ever see drivers built for its own kernel. Ordinary apps keep coming from
+# downloads.openwrt.org (distfeeds.list). Packages are signed with this build's key (/etc/apk/keys/public-key.pem).
+STORE=https://raw.githubusercontent.com/alwaris86/suncomm-o2-pro-m01m43-openwrt/driver-store
+VM=$(awk '/^P:kernel$/{f=1} f&&/^V:/{sub(/^V:[^~]*~/,""); sub(/-r[0-9]+$/,""); print; exit}' /lib/apk/db/installed)
+if [ -n "$VM" ] && ! grep -q "$STORE" /etc/apk/repositories.d/customfeeds.list 2>/dev/null; then
+	echo "# Suncomm O2 Pro driver store (kernel $VM) - notes/openwrt-port/DRIVER_STORE.md" >> /etc/apk/repositories.d/customfeeds.list
+	echo "$STORE/$VM/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
+fi
+
+# --- web page: same as Suncomm (redirect_https=1): http://192.168.100.1 goes to https (the owner 2026-12-05) -------------
+uci -q set uhttpd.main.redirect_https='1' && uci commit uhttpd
+
+# --- temporary root password (H9) ---------------------------------------------------------
+printf 'admin
+admin
+' | passwd root >/dev/null 2>&1
+# remember the hash of the temporary password, so suncomm-selftest can warn until it is changed
+# (the image has no mkpasswd; DR10 2026-12-05 showed the old check always said "changed")
+awk -F: '$1=="root"{print $2}' /etc/shadow > /etc/suncomm-temppw.hash; chmod 600 /etc/suncomm-temppw.hash
+
+exit 0

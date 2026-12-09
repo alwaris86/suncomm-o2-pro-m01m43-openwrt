@@ -1,0 +1,46 @@
+/* Plan C (NSS): Wi-Fi nodes in the fork's binding style (as its ipq5018-gl-b3000.dts), appended to our DTS by
+ * notes/tools/docker/openwrt_build_nss.sh. The fork has no q6_wcss_pd1/pd3 labels: both radios use &q6v5_wcss, the
+ * QCN6122 is started by boot-args. Values from the stock DT (recon/suncomm_recon_20261128_221106/device_tree.dts:887):
+ * boot-args <0x1 0x4 0x3 0xF ...> = PCIe0, reset GPIO 15. UPD ID 2 (not stock 3): nss1 2026-12-07 the driver brought the QCN6122 up as "userPD2" and the Q6 crashed (err_smem_ver) with 3; the fork GL-B3000 uses 2. Memory mode 2 = what wifili (NSS Wi-Fi) needs. */
+/ {
+	reserved-memory {
+		q6_region_qcn6122_1: q6-region-qcn6122-1@4d200000 {
+			reg = <0x0 0x4d200000 0x0 0xd00000>;
+			no-map;
+		};
+
+		m3_dump_qcn6122_1: m3-dump-qcn6122-1@4df00000 {
+			reg = <0x0 0x4df00000 0x0 0x100000>;
+			no-map;
+		};
+	};
+};
+
+&q6v5_wcss {
+	boot-args = <
+			/*       type:	*/	0x1	/* PCIe0 */
+			/*     length:	*/	2
+			/*     UPD ID:	*/	2
+			/* reset GPIO:	*/	15>;
+};
+
+&wifi {
+	/delete-property/ qcom,userpd-subsys-name;
+	/delete-property/ qcom,ath11k-calibration-variant;
+	/delete-property/ qcom,bdf-addr;
+	qcom,rproc = <&q6v5_wcss>;
+	qcom,calibration-variant = "Suncomm-O2";
+	qcom,ath11k-fw-memory-mode = <2>;
+};
+
+&wifi1 {
+	/delete-property/ qcom,userpd-subsys-name;
+	/delete-property/ qcom,ath11k-calibration-variant;
+	/delete-property/ qcom,bdf-addr;
+	/delete-property/ qcom,m3-dump-addr;
+	qcom,rproc = <&q6v5_wcss>;
+	qcom,calibration-variant = "Suncomm-O2";
+	qcom,ath11k-fw-memory-mode = <2>;
+	memory-region = <&q6_region_qcn6122_1>, <&q6_region_ipq5018>, <&m3_dump_qcn6122_1>;
+	memory-region-names = "q6-region", "m3-region", "m3-dump";
+};

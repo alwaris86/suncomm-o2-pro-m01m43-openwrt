@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="290" font-family="Verdana,DejaVu Sans,sans-serif" font-size="12">
+<rect width="640" height="290" fill="#ffffff"/>
+<text x="10" y="18" font-size="13" font-weight="bold" fill="#24292f">Pre-flash checklist by section (green = done, yellow = partly, grey = open)</text>
+<text x="10" y="45" fill="#24292f">A. Backups and recovery mat</text>
+<rect x="190" y="33" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="33" width="337.8" height="16" fill="#2ea44f"/>
+<text x="578" y="45" fill="#24292f">8/9</text>
+<text x="10" y="71" fill="#24292f">B. Hardware access</text>
+<rect x="190" y="59" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="59" width="253.3" height="16" fill="#2ea44f"/>
+<text x="578" y="71" fill="#24292f">4/6</text>
+<text x="10" y="97" fill="#24292f">C. Boot-chain facts</text>
+<rect x="190" y="85" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="85" width="342.0" height="16" fill="#2ea44f"/>
+<rect x="532.0" y="85" width="38.0" height="16" fill="#dbab09"/>
+<text x="578" y="97" fill="#24292f">9/10</text>
+<text x="10" y="123" fill="#24292f">D. OpenWrt image and device</text>
+<rect x="190" y="111" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="111" width="380.0" height="16" fill="#2ea44f"/>
+<text x="578" y="123" fill="#24292f">17/17</text>
+<text x="10" y="149" fill="#24292f">E. RAM-boot verification (i</text>
+<rect x="190" y="137" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="137" width="316.7" height="16" fill="#2ea44f"/>
+<rect x="506.7" y="137" width="63.3" height="16" fill="#dbab09"/>
+<text x="578" y="149" fill="#24292f">15/18</text>
+<text x="10" y="175" fill="#24292f">F. Install procedure — desi</text>
+<rect x="190" y="163" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="163" width="108.6" height="16" fill="#2ea44f"/>
+<rect x="298.6" y="163" width="271.4" height="16" fill="#dbab09"/>
+<text x="578" y="175" fill="#24292f">2/7</text>
+<text x="10" y="201" fill="#24292f">H. Settings to carry over (</text>
+<rect x="190" y="189" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="189" width="380.0" height="16" fill="#2ea44f"/>
+<text x="578" y="201" fill="#24292f">12/12</text>
+<text x="10" y="227" fill="#24292f">I. Modem and radio facts to</text>
+<rect x="190" y="215" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="215" width="304.0" height="16" fill="#2ea44f"/>
+<text x="578" y="227" fill="#24292f">4/5</text>
+<text x="10" y="253" fill="#24292f">J. Image and tool verificat</text>
+<rect x="190" y="241" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="241" width="304.0" height="16" fill="#2ea44f"/>
+<rect x="494.0" y="241" width="76.0" height="16" fill="#dbab09"/>
+<text x="578" y="253" fill="#24292f">4/5</text>
+<text x="10" y="279" fill="#24292f">K. Environment and people o</text>
+<rect x="190" y="267" width="380" height="16" rx="3" fill="#e1e4e8"/>
+<rect x="190.0" y="267" width="152.0" height="16" fill="#2ea44f"/>
+<text x="578" y="279" fill="#24292f">2/5</text>
+</svg>

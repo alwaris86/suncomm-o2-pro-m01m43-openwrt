@@ -1,0 +1,543 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/*
+ * DRAFT 2 (2026-11-29) — Suncomm O2 Pro 5G CPE (stock board IPQ5018/AP-MP03.5-C1, U-Boot config@mp03.5-c1)
+ *
+ * Sources (all recorded in notes/findings.md):
+ *  - stock device tree (recon/.../device_tree.dts) and U-Boot's own DT (toolscan/uboot_dtb/dtb_11.dts)
+ *  - OpenWrt 25.12 references: Yuncore AX830 (same NOR+NAND layout, same config@mp03.5-c1, QCN6122),
+ *    GL.iNet GL-B3000 (QCN6122 user-PD WiFi), XUNISON D50 5G (modem on pcie1, perst 18 / wake 19)
+ *  - Linux binding Documentation/devicetree/bindings/net/dsa/realtek.yaml (rtl8365mb on MDIO)
+ * Not tested on hardware. "VERIFY" = must be checked on the first UART RAM boot.
+ */
+
+/dts-v1/;
+
+#include "ipq5018.dtsi"
+#include "ipq5018-ess.dtsi"
+#include "ipq5018-qcn6122.dtsi"
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
+/ {
+	model = "Suncomm O2 Pro (M01M43)";
+	compatible = "suncomm,o2", "qcom,ipq5018";
+
+	aliases {
+		serial0 = &blsp1_uart1;
+		label-mac-device = &dp2;
+		led-boot = &led_blue;
+		led-failsafe = &led_red;
+		led-running = &led_blue;
+		led-upgrade = &led_red;
+	};
+
+	chosen {
+		bootargs-append = " root=/dev/ubiblock0_1 swiotlb=1 coherent_pool=2M";
+		stdout-path = "serial0:115200n8";
+	};
+
+	keys {
+		compatible = "gpio-keys";
+		pinctrl-0 = <&button_pins>;
+		pinctrl-names = "default";
+
+		reset {
+			label = "reset";
+			gpios = <&tlmm 38 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RESTART>;
+			debounce-interval = <60>;
+		};
+
+		wps {
+			label = "wps";
+			gpios = <&tlmm 29 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_WPS_BUTTON>;
+			debounce-interval = <60>;
+		};
+
+		rfkill {
+			label = "rfkill";
+			gpios = <&tlmm 23 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_RFKILL>;
+			debounce-interval = <60>;
+		};
+	};
+
+	leds {
+		compatible = "gpio-leds";
+
+		led_blue: status-blue {
+			color = <LED_COLOR_ID_BLUE>;
+			function = LED_FUNCTION_STATUS;
+			gpios = <&tlmm 40 GPIO_ACTIVE_HIGH>;
+		};
+
+		led_red: status-red {
+			color = <LED_COLOR_ID_RED>;
+			function = LED_FUNCTION_STATUS;
+			gpios = <&tlmm 44 GPIO_ACTIVE_HIGH>;
+		};
+
+		lan-blue {
+			color = <LED_COLOR_ID_BLUE>;
+			function = LED_FUNCTION_LAN;
+			gpios = <&tlmm 30 GPIO_ACTIVE_HIGH>;
+		};
+
+		lan-yellow {
+			color = <LED_COLOR_ID_YELLOW>;
+			function = LED_FUNCTION_LAN;
+			gpios = <&tlmm 31 GPIO_ACTIVE_HIGH>;
+		};
+
+		wwan-5g-blue {
+			color = <LED_COLOR_ID_BLUE>;
+			function = LED_FUNCTION_WAN;
+			function-enumerator = <5>;
+			gpios = <&tlmm 24 GPIO_ACTIVE_HIGH>;
+		};
+
+		wwan-5g-yellow {
+			color = <LED_COLOR_ID_YELLOW>;
+			function = LED_FUNCTION_WAN;
+			function-enumerator = <5>;
+			gpios = <&tlmm 28 GPIO_ACTIVE_HIGH>;
+		};
+
+		wwan-4g-blue {
+			color = <LED_COLOR_ID_BLUE>;
+			function = LED_FUNCTION_WAN;
+			function-enumerator = <4>;
+			gpios = <&tlmm 46 GPIO_ACTIVE_HIGH>;
+		};
+
+		wwan-4g-yellow {
+			color = <LED_COLOR_ID_YELLOW>;
+			function = LED_FUNCTION_WAN;
+			function-enumerator = <4>;
+			gpios = <&tlmm 45 GPIO_ACTIVE_HIGH>;
+		};
+	};
+
+	/* Stock DT node "ws223" uses GPIO 26 + 25 (the SoC I2C pins; no Linux I2C bus exists).
+	 * Unknown chip — left out until identified (PCB photo). VERIFY. */
+};
+
+&sleep_clk {
+	clock-frequency = <32000>;
+};
+
+&xo_board_clk {
+	clock-div = <4>;
+	clock-mult = <1>;
+};
+
+/* UART console: U-Boot DT serial@78AF000, RX GPIO 20, TX GPIO 21 */
+&blsp1_uart1 {
+	status = "okay";
+	pinctrl-0 = <&serial_0_pins>;
+	pinctrl-names = "default";
+};
+
+&crypto {
+	status = "okay";
+};
+
+&cryptobam {
+	status = "okay";
+};
+
+&prng {
+	status = "okay";
+};
+
+&qfprom {
+	status = "okay";
+};
+
+&qpic_bam {
+	status = "okay";
+};
+
+/* 4 MB SPI NOR GigaDevice GD25LQ32 (JEDEC c8 60 16). Layout = MIBIB = AX830 (identical offsets). */
+&blsp1_spi1 {
+	status = "okay";
+
+	flash@0 {
+		reg = <0>;
+		compatible = "jedec,spi-nor";
+		spi-max-frequency = <50000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "0:SBL1";
+				reg = <0x000000 0x030000>;
+				read-only;
+			};
+
+			partition@30000 {
+				label = "0:MIBIB";
+				reg = <0x030000 0x010000>;
+				read-only;
+			};
+
+			partition@40000 {
+				label = "0:BOOTCONFIG";
+				reg = <0x040000 0x010000>;
+				read-only;
+			};
+
+			partition@50000 {
+				label = "0:BOOTCONFIG1";
+				reg = <0x050000 0x010000>;
+				read-only;
+			};
+
+			partition@60000 {
+				label = "0:QSEE";
+				reg = <0x060000 0x0a0000>;
+				read-only;
+			};
+
+			partition@100000 {
+				label = "0:QSEE_1";
+				reg = <0x100000 0x0a0000>;
+				read-only;
+			};
+
+			partition@1a0000 {
+				label = "0:DEVCFG";
+				reg = <0x1a0000 0x010000>;
+				read-only;
+			};
+
+			partition@1b0000 {
+				label = "0:DEVCFG_1";
+				reg = <0x1b0000 0x010000>;
+				read-only;
+			};
+
+			partition@1c0000 {
+				label = "0:CDT";
+				reg = <0x1c0000 0x010000>;
+				read-only;
+			};
+
+			partition@1d0000 {
+				label = "0:CDT_1";
+				reg = <0x1d0000 0x010000>;
+				read-only;
+			};
+
+			partition@1e0000 {
+				label = "0:APPSBLENV";
+				reg = <0x1e0000 0x010000>;
+			};
+
+			partition@1f0000 {
+				label = "0:APPSBL";
+				reg = <0x1f0000 0x0a0000>;
+				read-only;
+			};
+
+			partition@290000 {
+				label = "0:APPSBL_1";
+				reg = <0x290000 0x0a0000>;
+				read-only;
+			};
+
+			/* WiFi calibration: IPQ5018 @0x1000 and QCN6122 @0x4c000, 0x20000 each
+			 * (verified from backup; same as AX830 after its fix 6fa9cff052).
+			 * Extracted by 11-ath11k-caldata (see notes/openwrt-port/). */
+			partition@330000 {
+				label = "0:ART";
+				reg = <0x330000 0x070000>;
+				read-only;
+			};
+
+			/* Suncomm identity block: base MAC (binary, 6 bytes) at 0x18; interfaces use base, +1, +2 */
+			partition@3a0000 {
+				label = "ledeinfo";
+				reg = <0x3a0000 0x010000>;
+				read-only;
+
+				nvmem-layout {
+					compatible = "fixed-layout";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					macaddr_base: macaddr@18 {
+						compatible = "mac-base";
+						reg = <0x18 0x6>;
+						#nvmem-cell-cells = <1>;
+					};
+				};
+			};
+			/* 0x3b0000–0x400000 is not in the MIBIB table (not used) */
+		};
+	};
+};
+
+/* 128 MB SPI NAND GigaDevice GD5F1GQ5REYIG, 2 KiB page, 128 KiB block, no sub-pages
+ * → UBI VID header offset 2048. Names = MIBIB order (physical truth).
+ * U-Boot does NOT rename these (compatibles not in its fdt_fixup list), so:
+ * install OpenWrt in "rootfs" @0x80000 and boot it with primaryboot = 0. */
+&qpic_nand {
+	pinctrl-0 = <&qpic_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	flash@0 {
+		compatible = "spi-nand";
+		reg = <0>;
+		nand-ecc-engine = <&qpic_nand>;
+		nand-bus-width = <8>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "0:TRAINING";
+				reg = <0x0000000 0x0080000>;
+				read-only;
+			};
+
+			partition@80000 {
+				label = "rootfs";
+				reg = <0x0080000 0x3e00000>;
+			};
+
+			partition@3e80000 {
+				label = "rootfs_1";
+				reg = <0x3e80000 0x3e00000>;
+			};
+		};
+	};
+};
+
+/* Ethernet
+ * - GMAC1 (dp1) → internal GE PHY @ mdio0 addr 7: no link on stock (eth0); kept, VERIFY if wired.
+ * - GMAC2 (dp2) → SGMII+ forced 2500/full → Realtek RTL8367S CPU port 6 (HSGMII).
+ *   Stock: ess port@1 forced-speed 2500, forced-duplex 1; U-Boot DT rtl_switch_enable = 1. */
+&switch {
+	status = "okay";
+	switch_mac_mode = <MAC_MODE_SGMII_CHANNEL0>;	/* VERIFY: stock switch_mac_mode = 0xc */
+
+	qcom,port_phyinfo {
+		port@0 {
+			port_id = <1>;
+			mdiobus = <&mdio0>;
+			phy_address = <7>;
+		};
+
+		port@1 {
+			port_id = <2>;
+			forced-speed = <2500>;
+			forced-duplex = <1>;
+		};
+	};
+};
+
+&dp1 {
+	status = "okay";
+	label = "eth-ge";
+	/* MACs: stock br-lan = base (…6a:ae), ath0 = base+1, ath1 = base+2 → eth-ge = base+3 */
+	nvmem-cells = <&macaddr_base 3>;
+	nvmem-cell-names = "mac-address";
+	phy-mode = "sgmii";
+};
+
+&dp2 {
+	status = "okay";
+	nvmem-cells = <&macaddr_base 0>;
+	nvmem-cell-names = "mac-address";
+	phy-mode = "2500base-x";
+
+	fixed-link {
+		speed = <2500>;
+		full-duplex;
+	};
+};
+
+&mdio0 {
+	status = "okay";
+};
+
+/* External MDIO (U-Boot ext_mdio_gpio 36/37). Switch/PHY reset GPIO 39 (stock). */
+&mdio1 {
+	status = "okay";
+	pinctrl-0 = <&mdio1_pins>;
+	pinctrl-names = "default";
+
+	/* Realtek RTL8367S (stock driver rtl8367s_gsw, swconfig "RTL8367SC").
+	 * mainline rtl8365mb supports RTL8367S = chip_id 0x6367 / ver 0x00A0 — VERIFY chip revision.
+	 * MDIO address 29 = Realtek default (binding example) — VERIFY. */
+	switch1: ethernet-switch@29 {
+		compatible = "realtek,rtl8365mb";
+		reg = <29>;
+		reset-gpios = <&tlmm 39 GPIO_ACTIVE_LOW>;
+
+		ethernet-ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* stock VLAN 1 = ports 0–4 (LAN); U-Boot DT lists PHYs 0–3. Physical socket count VERIFY. */
+			ethernet-port@0 {
+				reg = <0>;
+				label = "lan1";
+			};
+
+			ethernet-port@1 {
+				reg = <1>;
+				label = "lan2";
+			};
+
+			ethernet-port@2 {
+				reg = <2>;
+				label = "lan3";
+			};
+
+			ethernet-port@3 {
+				reg = <3>;
+				label = "lan4";
+			};
+
+			ethernet-port@4 {
+				reg = <4>;
+				label = "lan5";
+			};
+
+			/* CPU port: RTL8367S extint 1 on port 6 supports SGMII/HSGMII; 2500base-x = HSGMII */
+			ethernet-port@6 {
+				reg = <6>;
+				ethernet = <&dp2>;
+				phy-mode = "2500base-x";
+
+				fixed-link {
+					speed = <2500>;
+					full-duplex;
+				};
+			};
+		};
+	};
+};
+
+/* PCIe1 @0x80000000 (1 lane): Quectel RM520N-GL (17cb:0308 sub 17cb:5201), as XUNISON D50.
+ * Stock DT perst-gpio 18 (active low); D50 also uses wake GPIO 19. Driver: mhi-pci-generic + MBIM. */
+&pcie1_phy {
+	status = "okay";
+};
+
+&pcie1 {
+	status = "okay";
+	perst-gpios = <&tlmm 18 GPIO_ACTIVE_LOW>;
+	wake-gpios = <&tlmm 19 GPIO_ACTIVE_HIGH>;
+};
+
+/* PCIe0 @0xa0000000 carries the QCN6122, but in OpenWrt the Q6 WiFi processor owns that link
+ * (user-PD 3, reset GPIO 15 — see GL-B3000 q6v5_wcss comment). Linux must NOT enable &pcie0. */
+
+/* Modem is also on USB 2.0 (2c7c:0801): enable the host as on D50 (fallback / AT ports). VERIFY vbus. */
+&usbphy0 {
+	status = "okay";
+};
+
+&usb {
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	phys = <&usbphy0>;
+	phy-names = "usb2-phy";
+	dr_mode = "host";
+	qcom,select-utmi-as-pipe-clk;
+	status = "okay";
+};
+
+&q6v5_wcss {
+	status = "okay";
+};
+
+/* 2.4 GHz IPQ5018 internal radio (stock BDF bdwlan.b24, bdf_integrated 0x24) */
+&wifi {
+	status = "okay";
+	qcom,rproc = <&q6_wcss_pd1>;
+	qcom,userpd-subsys-name = "q6v5_wcss_userpd1";
+	qcom,ath11k-calibration-variant = "Suncomm-O2";
+	qcom,ath11k-fw-memory-mode = <1>;
+	qcom,bdf-addr = <0x4c400000>;
+};
+
+/* 5 GHz QCN6122 (stock BDF qcn6122/bdwlan.b60, bdf_pci 0x60). Addresses as GL-B3000/AX830
+ * (OpenWrt 48 MB Q6 region), not the stock 84 MB layout. */
+&wifi1 {
+	status = "okay";
+	qcom,rproc = <&q6_wcss_pd3>;
+	qcom,userpd-subsys-name = "q6v5_wcss_userpd3";
+	qcom,ath11k-calibration-variant = "Suncomm-O2";
+	qcom,ath11k-fw-memory-mode = <1>;
+	qcom,bdf-addr = <0x4d100000>;
+	qcom,m3-dump-addr = <0x4df00000>;
+};
+
+&tlmm {
+	button_pins: button-state {
+		pins = "gpio23", "gpio29", "gpio38";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-pull-up;
+	};
+
+	mdio1_pins: mdio-state {
+		mdc-pins {
+			pins = "gpio36";
+			function = "mdc";
+			drive-strength = <8>;
+			bias-pull-up;
+		};
+
+		mdio-pins {
+			pins = "gpio37";
+			function = "mdio";
+			drive-strength = <8>;
+			bias-pull-up;
+		};
+	};
+
+	qpic_pins: qpic-state {
+		clock-pins {
+			pins = "gpio9";
+			function = "qspi_clk";
+			drive-strength = <8>;
+			bias-disable;
+		};
+
+		cs-pins {
+			pins = "gpio8";
+			function = "qspi_cs";
+			drive-strength = <8>;
+			bias-disable;
+		};
+
+		data-pins {
+			pins = "gpio4", "gpio5", "gpio6", "gpio7";
+			function = "qspi_data";
+			drive-strength = <8>;
+			bias-disable;
+		};
+	};
+
+	serial_0_pins: uart0-state {
+		pins = "gpio20", "gpio21";
+		function = "blsp0_uart0";
+		drive-strength = <8>;
+		bias-disable;
+	};
+};

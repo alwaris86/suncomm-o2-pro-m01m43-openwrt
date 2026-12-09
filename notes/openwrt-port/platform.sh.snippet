@@ -1,0 +1,10 @@
+	# Suncomm O2 Pro: same NAND layout as Yuncore AX830. Reuse the UBI in "rootfs" (@0x80000, slot A)
+	# and drop the stock OEM volumes before writing OpenWrt's kernel/rootfs/rootfs_data.
+	# VERIFY on the RAM boot that "rootfs" is attached as ubi0 and is slot A.
+	suncomm,o2)
+		CI_UBIPART="rootfs"
+		remove_oem_ubi_volume ubi_rootfs
+		remove_oem_ubi_volume bt_fw
+		remove_oem_ubi_volume wifi_fw
+		nand_do_upgrade "$1"
+		;;

@@ -1,0 +1,32 @@
+#!/bin/sh /etc/rc.common
+# Applies /etc/config/suncomm-tune (CPU speed, core balancing, GRO on the modem link). Runtime only; re-applied at
+# boot, on every modem link up (hotplug 99-zz-suncomm-tune) and when the settings are saved in the web interface.
+START=99
+USE_PROCD=1
+dev=wwan0
+
+apply() {
+	local cpu balance gro c
+	config_load suncomm-tune
+	config_get cpu main cpu schedutil
+	config_get balance main balance 1
+	config_get gro main gro 0
+	for c in /sys/devices/system/cpu/cpu[0-9]*/cpufreq; do
+		[ -d "$c" ] || continue
+		case "$cpu" in
+			stock) echo schedutil > $c/scaling_governor; echo 1008000 > $c/scaling_max_freq ;;
+			schedutil) cat $c/cpuinfo_max_freq > $c/scaling_max_freq; echo schedutil > $c/scaling_governor ;;
+			*) cat $c/cpuinfo_max_freq > $c/scaling_max_freq; echo performance > $c/scaling_governor ;;
+		esac
+	done 2>/dev/null
+	if [ -d /sys/class/net/$dev ]; then
+		for q in /sys/class/net/$dev/queues/rx-*/rps_cpus; do [ "$balance" = 1 ] && echo 1 > $q || echo 0 > $q; done 2>/dev/null
+		[ "$balance" = 1 ] && for i in $(grep -iE 'mhi|pcie|msi' /proc/interrupts | cut -d: -f1 | tr -d ' '); do echo 2 > /proc/irq/$i/smp_affinity; done 2>/dev/null
+		[ "$gro" = 1 ] && ethtool -K $dev gro on 2>/dev/null || ethtool -K $dev gro off 2>/dev/null
+	fi
+	logger -t suncomm-tune "applied: cpu=$cpu balance=$balance gro=$gro"
+}
+
+start_service() { apply; }
+reload_service() { apply; }
+service_triggers() { procd_add_reload_trigger "suncomm-tune"; }

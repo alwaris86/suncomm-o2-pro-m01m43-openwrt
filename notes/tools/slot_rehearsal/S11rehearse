@@ -1,0 +1,58 @@
+#!/bin/sh /etc/rc.common
+# Slot-switch rehearsal (C10), runs ONCE inside the OLD stock 1.5.2 (spare slot A) and returns the router to 3.4.2.
+# Put into slot A's rootfs_data (overlay upper) from the running 3.4.2 before the switch; removed again by N5.
+# 1. writes proof that 1.5.2 really booted (into its own overlay: /etc/rehearsal/proof.txt)
+# 2. writes the ORIGINAL BOOTCONFIG (primaryboot = 1 = slot B = 3.4.2) to BOOTCONFIG, verifies, then BOOTCONFIG1, verifies
+# 3. removes its own start link (one-shot) and reboots -> 3.4.2
+# Safety: a background guard reboots after 10 min whatever happens; the U-Boot dead-man (env_rehearse) restores
+# primaryboot = 1 on any later boot if this script failed. Runs at START 11: after kmodloader (S10, bootconfig.ko),
+# long before the modem daemons (S88 lmonitor, S99 lte) -> the modem settings are not touched.
+# R / REBOOT / NOGUARD exist only for the PC logic test (slot_rehearsal/test_s11.sh); on the router they are unset.
+
+START=11
+
+R=${R:-}
+D=$R/etc/rehearsal
+ORIG=$D/bootconfig_orig.bin                        # 64 KiB = mtd2/mtd3 content of the backup
+ORIG_MD5=1b2796653a50e12330a4abfaa0e511bd
+LOG=$D/proof.txt
+BI=$R/proc/boot_info
+
+say() { echo "$(cut -d' ' -f1 /proc/uptime) $*" >> $LOG; sync; }
+
+mtd_of() { grep "\"$1\"" $R/proc/mtd | cut -d: -f1; }   # exact name match, e.g. "0:BOOTCONFIG"
+
+write_one() {   # write_one <partition name>: write ORIG, read back, compare md5; 0 = ok
+	local name=$1 m dev rd rb
+	m=$(mtd_of "$name")
+	[ -n "$m" ] || { say "STOP: $name not in /proc/mtd"; return 2; }
+	dev=$R/dev/$m; rd=$R/dev/${m}ro; [ -e "$rd" ] || rd=$dev
+	[ "$(cat $R/sys/class/mtd/$m/size)" = 65536 ] || { say "STOP: $name size not 64 KiB"; return 2; }
+	if [ "$(md5sum < $rd | cut -d' ' -f1)" = "$ORIG_MD5" ]; then say "$name already original"; return 0; fi
+	mtd write "$ORIG" "$dev" >> $LOG 2>&1
+	rb=$(md5sum < $rd | cut -d' ' -f1)
+	say "$name ($m) written, read-back md5 $rb"
+	[ "$rb" = "$ORIG_MD5" ]
+}
+
+start() {
+	[ -f "$ORIG" ] || return 0
+	[ -n "$NOGUARD" ] || ( sleep 600; sync; reboot -f ) </dev/null >/dev/null 2>&1 &   # guard: always leave 1.5.2 within 10 min
+	say "=== rehearsal: OLD STOCK booted"
+	say "version: $(cat $R/etc/openwrt_version 2>/dev/null) $(grep -h -m1 -iE 'version|release' $R/etc/lede_release* 2>/dev/null | head -c 80)"
+	say "kernel: $(uname -r) / cmdline: $(cat /proc/cmdline)"
+	i=0; while [ ! -e $BI/rootfs/primaryboot ] && [ $i -lt 30 ]; do sleep 1; i=$((i + 1)); done
+	say "primaryboot (SMEM) = $(cat $BI/rootfs/primaryboot 2>/dev/null) (0 expected = booted from slot A)"
+	say "ubi0 on mtd$(cat $R/sys/class/ubi/ubi0/mtd_num 2>/dev/null)"
+	[ "$(md5sum < $ORIG | cut -d' ' -f1)" = "$ORIG_MD5" ] || { say "STOP: original file md5 wrong - nothing written"; return 0; }
+	ok=0
+	for try in 1 2; do
+		write_one "0:BOOTCONFIG" && write_one "0:BOOTCONFIG1" && { ok=1; break; }
+		say "attempt $try failed"
+	done
+	[ -e $BI/rootfs/primaryboot ] && echo 1 > $BI/rootfs/primaryboot
+	rm -f $R/etc/rc.d/S11rehearse                  # one-shot
+	if [ $ok = 1 ]; then say "RESULT: both copies = original (primaryboot 1); rebooting to 3.4.2"
+	else say "RESULT: write-back FAILED; rebooting anyway (U-Boot dead-man restores on the next boot)"; fi
+	sync; sleep 2; ${REBOOT:-reboot}
+}

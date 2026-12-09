@@ -1,0 +1,35 @@
+#!/bin/sh
+# Router-side web-page test (check (a) over Tailscale, 2026-12-08): the PC cannot reach OpenWrt remotely, so the router
+# tests its own "Speed tuning" page through the real web server (https://127.0.0.1/ubus, uhttpd + rpcd ACLs), the same
+# calls the browser page makes. Log /overlay/diag/webtest.txt (flash); then back to stock (fb_fell + reboot).
+LOG=/overlay/diag/webtest.txt; PASSWD=${PASSWD:-admin}; fails=0
+log() { echo "$(date +%T) $*" >> $LOG; sync; }
+ck() { if [ "$2" = 1 ]; then log "PASS $1 | $3"; else log "FAIL $1 | $3"; fails=$((fails + 1)); fi; }
+rpc() { uclient-fetch --no-check-certificate -q -T 15 -O - --post-data="{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"call\",\"params\":[\"$SID\",\"$1\",\"$2\",$3]}" https://127.0.0.1/ubus 2>&1; }
+log "webtest start (uptime $(cut -d' ' -f1 /proc/uptime)s)"
+SID=00000000000000000000000000000000
+R=$(rpc session login "{\"username\":\"root\",\"password\":\"$PASSWD\"}")
+SID=$(echo "$R" | sed -n 's/.*"ubus_rpc_session": *"\([0-9a-f]\{32\}\)".*/\1/p')
+[ -n "$SID" ] && ck "web login over https /ubus" 1 "session ok" || { ck "web login over https /ubus" 0 "$(echo "$R" | cut -c1-120)"; }
+P=$(uclient-fetch --no-check-certificate -q -T 15 -O - https://127.0.0.1/luci-static/resources/view/suncomm/tune.js 2>/dev/null | grep -c 'Speed tuning')
+ck "view file tune.js over https" $([ "$P" -ge 1 ] && echo 1 || echo 0) "matches $P"
+for f in /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq /sys/class/thermal/thermal_zone0/temp /proc/stat; do
+	R=$(rpc file read "{\"path\":\"$f\"}"); v=$(echo "$R" | sed -n 's/.*"data": *"\([^"\]*\).*/\1/p' | cut -c1-40)
+	ck "status read $f" $(echo "$R" | grep -q '"result":\[0' && echo 1 || echo 0) "${v:-$(echo "$R" | cut -c1-80)}"
+done
+R=$(rpc uci get '{"config":"suncomm-tune","section":"main"}'); ck "settings read" $(echo "$R" | grep -q '"cpu"' && echo 1 || echo 0) "$(echo "$R" | grep -o '"values":{[^}]*' | cut -c1-120)"
+st() { echo "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor) $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq) rps=$(cat /sys/class/net/wwan0/queues/rx-0/rps_cpus 2>/dev/null) gro=$(ethtool -k wwan0 2>/dev/null | awk '/generic-receive-offload/{print $2}')"; }
+log "before: $(st)"
+for c in "cpu performance ^performance.1296000" "cpu stock ^schedutil.1008000" "cpu schedutil ^schedutil.1296000" "balance 0 rps=0" "balance 1 rps=0*1 " "gro 1 gro=on" "gro 0 gro=off"; do
+	set -- $c
+	a=$(rpc uci set "{\"config\":\"suncomm-tune\",\"section\":\"main\",\"values\":{\"$1\":\"$2\"}}"); b=$(rpc uci apply '{"rollback":true,"timeout":30}'); sleep 3; d=$(rpc uci confirm '{}'); sleep 4
+	s=$(st); ok=0; echo "$s " | grep -qE "$3" && echo "$a$b" | grep -q '"result":\[0' && ok=1
+	ck "Save&Apply $1=$2" $ok "$s"
+done
+ck "saved defaults" $(uci -q show suncomm-tune.main | tr '\n' ' ' | grep -q "cpu='schedutil'.*balance='1'.*gro='0'" && echo 1 || echo 0) "$(uci -q show suncomm-tune.main | tr '\n' ' ')"
+log "RESULT: $([ $fails = 0 ] && echo PASS || echo FAIL) ($fails failed)"
+[ -e /etc/suncomm-diag.nofallback ] && exit 0
+# 2026-12-08 fix: use suncomm-switch (it writes /etc/fw_env.config first; a bare fw_setenv failed, so the router came back
+# into OpenWrt and only the U-Boot 3-start counter returned it to stock in rounds oc1/web5)
+log "done -> suncomm-switch stock: $(suncomm-switch stock --no-reboot 2>&1 | tr '\n' ' ')"
+sync; sleep 2; reboot; sleep 90; reboot -f

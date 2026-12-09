@@ -1,0 +1,9 @@
+#!/bin/sh /etc/rc.common
+# Suncomm O2 Pro "black box" diagnostics: evidence on flash for every boot (/overlay/diag/boot_N), data watchdog,
+# automatic return to stock 3.4.2 when there is no 5G data at all (see /usr/sbin/suncomm-diag).
+START=98
+start() {
+	[ -e /etc/suncomm-diag.off ] && return 0
+	pgrep -f '/usr/sbin/suncomm-diag$' >/dev/null && return 0
+	( /usr/sbin/suncomm-diag ) </dev/null >/dev/null 2>&1 &
+}

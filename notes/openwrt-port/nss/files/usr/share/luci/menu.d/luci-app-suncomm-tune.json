@@ -1,0 +1,8 @@
+{
+	"admin/network/suncomm-tune": {
+		"title": "Speed tuning",
+		"order": 90,
+		"action": { "type": "view", "path": "suncomm/tune" },
+		"depends": { "acl": [ "luci-app-suncomm-tune" ] }
+	}
+}

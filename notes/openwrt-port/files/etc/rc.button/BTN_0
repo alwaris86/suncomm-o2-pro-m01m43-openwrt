@@ -1,0 +1,13 @@
+#!/bin/sh
+# Suncomm O2 Pro back-panel "LIGHT" button (GPIO 23): toggle the 5G logo light on release, like stock.
+# The logo light is the status-blue LED (GPIO 40). Its default trigger is managed by diag.sh at boot;
+# after boot we only flip brightness, so the button always works.
+[ "$ACTION" = "released" ] || exit 0
+for L in /sys/class/leds/blue:status /sys/class/leds/*blue*status*; do
+	[ -e "$L/brightness" ] || continue
+	echo none > "$L/trigger"
+	if [ "$(cat "$L/brightness")" -gt 0 ]; then echo 0 > "$L/brightness"; else echo 255 > "$L/brightness"; fi
+	logger -t button "LIGHT pressed: 5G logo light $( [ "$(cat "$L/brightness")" -gt 0 ] && echo on || echo off)"
+	break
+done
+exit 0

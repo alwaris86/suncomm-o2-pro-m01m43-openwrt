@@ -1,0 +1,21 @@
+From: Suncomm O2 Pro OpenWrt port
+Subject: bearer-qmi: QMAP link name without a dot (qmapmuxN_M)
+
+OpenWrt's netifd treats an unknown interface name that contains a dot as an
+802.1Q VLAN ("<base>.<vid>"): device.c __device_get() -> get_vlan_device_chain().
+ModemManager names multiplexed QMAP links "qmapmux<modem>.<n>", so netifd
+rejected every address update of the modemmanager proto ("Command failed",
+real router DR11b 2026-12-06) and the link never got data.
+Use an underscore instead: "qmapmux0_0".
+
+--- a/src/mm-bearer-qmi.c
++++ b/src/mm-bearer-qmi.c
+@@ -2472,7 +2472,7 @@
+         }
+ 
+         /* The link prefix hint given must be modem-specific */
+-        ctx->link_prefix_hint = g_strdup_printf ("qmapmux%u.", mm_base_modem_get_dbus_id (MM_BASE_MODEM (modem)));
++        ctx->link_prefix_hint = g_strdup_printf ("qmapmux%u_", mm_base_modem_get_dbus_id (MM_BASE_MODEM (modem)));
+     }
+ 
+     /* If profile id is given, we'll launch the connection specifying the profile id in use

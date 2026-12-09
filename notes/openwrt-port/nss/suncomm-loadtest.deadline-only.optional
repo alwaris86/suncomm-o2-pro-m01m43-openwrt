@@ -1,0 +1,2 @@
+# nss3: keep the 35-min back-to-stock deadline of suncomm-loadtest.auto, but skip the router-local load test
+# (it ends with a reboot to stock at ~10 min, before the PC load test through Wi-Fi can run)

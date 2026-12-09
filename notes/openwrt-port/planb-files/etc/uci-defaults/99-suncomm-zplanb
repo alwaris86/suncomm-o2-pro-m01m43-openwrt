@@ -1,0 +1,11 @@
+#!/bin/sh
+# Suncomm O2 Pro PLAN-B test image only (runs after 99-suncomm-firstboot).
+# This kernel (patch 959) has its own fingerprint and no driver store folder -> remove the store line, so
+# "apk update" / LuCI Software do not show a download error. Ordinary OpenWrt apps still work.
+sed -i '/suncomm-o2-pro.*openwrt\/driver-store/d; /Suncomm O2 Pro driver store/d' /etc/apk/repositories.d/customfeeds.list 2>/dev/null
+# DR11b (2026-12-06): ModemManager's QMAP link was "qmapmux0.0"; netifd treats unknown dotted names as VLANs and rejected
+# it -> no data. Fixed in ModemManager (patches-modem-planb/modemmanager/900-*): the link is now "qmapmux0_0".
+# SQM (upload shaping) on the plan-B link instead of wwan0
+[ -f /etc/config/sqm ] && uci -q get sqm.wwan >/dev/null && { uci set sqm.wwan.interface='qmapmux0_0'; uci commit sqm; }
+logger -t suncomm-planb "plan-B image: QMI + QMAP (mhi_net + rmnet), ModemManager --test-multiplex-requested"
+exit 0

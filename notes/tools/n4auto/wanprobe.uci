@@ -1,0 +1,26 @@
+# TEST IMAGE ONLY (ramtest2, WAN run 20+): early-boot WAN probe, started from uci-defaults (boot, ~10 s).
+# Every 1 s until uptime 100 s: wan rx/tx packets, untagged-frame messages, carrier. Switch register
+# dumps (regmap debugfs, read-only): A = before the wan port is set up, B = uptime 45 s, C = uptime 100 s.
+mkdir -p /tmp/wanprobe
+cat > /tmp/wanprobe/probe.sh <<'EOF'
+#!/bin/sh
+D=/tmp/wanprobe
+RM=/sys/kernel/debug/regmap/90000.mdio-1:1d/registers
+dump() {
+	for r in 0x0080:128 0x03f0:16 0x08a0:16 0x1200:48 0x12c0:16 0x1300:256 0x1d00:256 0x6100:64 0x612f:1; do
+		s=${r%:*}; n=${r#*:}; dd if=$RM bs=11 skip=$((s)) count=$n 2>/dev/null
+	done > $D/regs_$1.txt
+	echo "$(cut -d' ' -f1 /proc/uptime) dump $1 ($(wc -l < $D/regs_$1.txt) regs)" >> $D/ts.txt
+}
+dump A
+B=0
+while [ "$(cut -d. -f1 /proc/uptime)" -lt 100 ]; do
+	echo "$(cut -d' ' -f1 /proc/uptime) rx=$(cat /sys/class/net/wan/statistics/rx_packets 2>/dev/null) tx=$(cat /sys/class/net/wan/statistics/tx_packets 2>/dev/null) untag=$(dmesg | grep -c 'non-realtek') car=$(cat /sys/class/net/wan/carrier 2>/dev/null) oper=$(cat /sys/class/net/wan/operstate 2>/dev/null) cpu_rx=$(cat /sys/class/net/eth0/statistics/rx_packets 2>/dev/null)" >> $D/ts.txt
+	[ $B = 0 ] && [ "$(cut -d. -f1 /proc/uptime)" -ge 45 ] && { dump B; B=1; }
+	sleep 1
+done
+dump C
+dmesg | grep -iE 'wan|rtl8365|8221|non-realtek' | head -60 > $D/dmesg_wan.txt
+EOF
+setsid /bin/sh /tmp/wanprobe/probe.sh </dev/null >/dev/null 2>&1 &
+exit 0

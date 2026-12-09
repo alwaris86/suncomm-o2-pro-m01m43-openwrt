@@ -1,0 +1,40 @@
+name: Problem in the port, docs or tools
+description: Something in the device tree, patches, scripts or documentation is wrong or does not work.
+title: "[bug] <short description>"
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do not post IMEI, ICCID, passwords, full MAC or public IP addresses.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Device tree (DTS)
+        - Kernel patches (switch / WAN / modem)
+        - Build scripts (Docker / OpenWrt build)
+        - Router tools (suncomm_run.py, router_put.py, test scripts)
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How to reproduce
+      description: Commit / release version, commands, environment (Windows / Linux / WSL / Docker).
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      render: text

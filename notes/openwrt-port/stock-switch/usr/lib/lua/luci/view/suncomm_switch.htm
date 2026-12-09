@@ -1,0 +1,20 @@
+<%+header%>
+<h2><a id="content" name="content">Firmware switch</a></h2>
+<p>This router has two firmware halves: Suncomm (running now) and OpenWrt. Choose which one starts.</p>
+<% if done then %>
+	<p><strong>Done. The router is restarting into OpenWrt now.</strong></p>
+	<p>In about 2 minutes, open http://192.168.100.1 (the OpenWrt page). If OpenWrt ever fails to start, it returns to Suncomm by itself after 3 starts.</p>
+	<script type="text/javascript">setTimeout("location='http://192.168.100.1/'", 150000)</script>
+<% else %>
+	<% if result then %><p class="error">Nothing changed: <%=pcdata(result)%></p><% end %>
+	<pre><%=pcdata(status)%></pre>
+	<% if status:match("ready") then %>
+	<form method="post" action="<%=REQUEST_URI%>" onsubmit="return confirm('Start OpenWrt? The router restarts (about 2 minutes). Your Suncomm settings stay saved here.');">
+		<input type="hidden" name="go" value="1" />
+		<input class="cbi-button cbi-button-apply" type="submit" value="Start OpenWrt now" />
+	</form>
+	<% else %>
+	<p>Switching is not possible right now (see above). Nothing was changed.</p>
+	<% end %>
+<% end %>
+<%+footer%>

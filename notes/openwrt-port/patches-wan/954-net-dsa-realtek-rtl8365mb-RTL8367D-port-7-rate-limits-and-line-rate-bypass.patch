@@ -1,0 +1,74 @@
+From: Suncomm O2 Pro port <noreply@localhost>
+Subject: [PATCH] net: dsa: realtek: rtl8365mb: RTL8367D port 7 rate limits and line rate bypass
+
+On top of 953. The second SerDes (external interface 1, port 7) needs the same
+treatment as port 6:
+- raise the port 7 ingress/egress rate limiters (reset default caps ~1 Gbps);
+  addresses from the vendor dal_rtl8367d_rate_igr/egrBandwidthCtrlRate_set()
+  formulas, which reproduce the port 6 registers exactly
+- clear the port 7 line rate bypass bit (0x03F7 bit 2) when configuring SDS1,
+  as the vendor macForceLinkExt_set() does (bit = logical port - 0xF)
+
+Untested on hardware.
+---
+--- a/drivers/net/dsa/realtek/rtl8365mb_main.c
++++ b/drivers/net/dsa/realtek/rtl8365mb_main.c
+@@ -265,6 +265,16 @@
+ #define RTL8365MB_PORT6_EGRESSBW_CTRL1_REG		0x0399
+ #define   RTL8365MB_PORT6_EGRESSBW_CTRL1_MASK		GENMASK(2, 0)
+ 
++/* Port 7 (RTL8367D external interface 1) rate limiters. The vendor driver
++ * (dal_rtl8367d_rate_igr/egrBandwidthCtrlRate_set) addresses them per physical
++ * port: ingress CTRL0/1 = (port << 5) + 0xF / + 0x10, egress CTRL0/1 =
++ * 0x38C + 2 * port / + 1, which gives exactly the port 6 registers above.
++ */
++#define RTL8367D_INGRESSBW_PORT7_RATE_CTRL0_REG	0x00EF
++#define RTL8367D_INGRESSBW_PORT7_RATE_CTRL1_REG	0x00F0
++#define RTL8367D_PORT7_EGRESSBW_CTRL0_REG		0x039A
++#define RTL8367D_PORT7_EGRESSBW_CTRL1_REG		0x039B
++
+ /* SerDes indirect access registers */
+ #define RTL8365MB_SDS_INDACS_CMD_REG		0x6600
+ #define   RTL8365MB_SDS_INDACS_CMD_BUSY_MASK	BIT(8)
+@@ -1535,7 +1545,30 @@
+ 	if (ret)
+ 		return ret;
+ 
+-	return regmap_update_bits(priv->map, RTL8365MB_PORT6_EGRESSBW_CTRL1_REG,
++	ret = regmap_update_bits(priv->map, RTL8365MB_PORT6_EGRESSBW_CTRL1_REG,
++				 RTL8365MB_PORT6_EGRESSBW_CTRL1_MASK,
++				 RTL8365MB_PORT6_EGRESSBW_CTRL1_MASK);
++	if (ret || !rtl8365mb_family_is_d(priv))
++		return ret;
++
++	/* RTL8367D: the second SerDes (port 7) has the same reset default */
++	ret = regmap_write(priv->map, RTL8367D_INGRESSBW_PORT7_RATE_CTRL0_REG,
++			   0xFFFF);
++	if (ret)
++		return ret;
++
++	ret = regmap_update_bits(priv->map,
++				 RTL8367D_INGRESSBW_PORT7_RATE_CTRL1_REG,
++				 RTL8365MB_INGRESSBW_PORT6_RATE_CTRL1_MASK,
++				 RTL8365MB_INGRESSBW_PORT6_RATE_CTRL1_MASK);
++	if (ret)
++		return ret;
++
++	ret = regmap_write(priv->map, RTL8367D_PORT7_EGRESSBW_CTRL0_REG, 0xFFFF);
++	if (ret)
++		return ret;
++
++	return regmap_update_bits(priv->map, RTL8367D_PORT7_EGRESSBW_CTRL1_REG,
+ 				  RTL8365MB_PORT6_EGRESSBW_CTRL1_MASK,
+ 				  RTL8365MB_PORT6_EGRESSBW_CTRL1_MASK);
+ }
+@@ -1590,7 +1623,8 @@
+ 	 * modes except TMII.
+ 	 */
+ 	ret = regmap_update_bits(priv->map, RTL8365MB_BYPASS_LINE_RATE_REG,
+-				 RTL8365MB_SDS_BYPASS_LINE_RATE_MASK, 0);
++				 sds ? RTL8365MB_BYPASS_LINE_RATE_MASK(7) :
++				       RTL8365MB_SDS_BYPASS_LINE_RATE_MASK, 0);
+ 	if (ret)
+ 		return ret;
+ 

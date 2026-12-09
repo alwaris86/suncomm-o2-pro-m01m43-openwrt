@@ -1,0 +1,18 @@
+# TEST IMAGE ONLY (ramtest2, run 24+): network for the headerless CPU port (patch 956, DT realtek,headerless-cpu-port).
+# Untagged frames arrive on the conduit eth0, so eth0 joins br-lan; the switch user ports (lan1, lan2, wan) only need to be
+# administratively up so phylink keeps their PHYs running (proto none interfaces), and the fabric switches between them.
+i=0
+while uci -q get network.@device[$i] >/dev/null; do
+	if [ "$(uci -q get network.@device[$i].name)" = br-lan ]; then
+		uci -q delete network.@device[$i].ports
+		uci add_list network.@device[$i].ports=eth0
+	fi
+	i=$((i + 1))
+done
+for p in lan1 lan2 wan; do
+	uci set network.p_$p=interface
+	uci set network.p_$p.device=$p
+	uci set network.p_$p.proto=none
+done
+uci commit network
+exit 0

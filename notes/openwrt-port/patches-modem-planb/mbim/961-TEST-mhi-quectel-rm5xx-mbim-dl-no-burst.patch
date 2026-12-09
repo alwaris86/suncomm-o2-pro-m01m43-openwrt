@@ -1,0 +1,20 @@
+From: Suncomm O2 Pro OpenWrt port
+Subject: TEST (T21 freeze): RM5xx MBIM download data channel 101 without MHI burst mode
+
+Main-image (MBIM) variant of 961, on top of 957. DR13/DR13b/DR13c (2026-12-06): with the QMI path,
+channel 101 without burst mode removed the freeze (15 min, 285-312 Mbit/s, = stock).
+
+--- a/drivers/bus/mhi/host/pci_generic.c
++++ b/drivers/bus/mhi/host/pci_generic.c
+@@ -478,7 +478,10 @@
+ 	MHI_CHANNEL_CONFIG_UL_FP(34, "FIREHOSE", 32, 0),
+ 	MHI_CHANNEL_CONFIG_DL_FP(35, "FIREHOSE", 32, 0),
+ 	MHI_CHANNEL_CONFIG_HW_UL(100, "IP_HW0_MBIM", 256, 2),
+-	MHI_CHANNEL_CONFIG_HW_DL(101, "IP_HW0_MBIM", 512, 3),
++	/* T21 fix 961m: download data channel without burst mode (doorbell on every refill) */
++	{ .num = 101, .name = "IP_HW0_MBIM", .num_elements = 512, .event_ring = 3, .dir = DMA_FROM_DEVICE,
++	  .ee_mask = BIT(MHI_EE_AMSS), .pollcfg = 0, .doorbell = MHI_DB_BRST_DISABLE, .lpm_notify = false,
++	  .offload_channel = false, .doorbell_mode_switch = false },
+ };
+ 
+ static struct mhi_event_config mhi_quectel_rm5xx_events[] = {

@@ -1,0 +1,10 @@
+#!/bin/sh /etc/rc.common
+# 2026-12-08 check c: on first start tailscaled 1.106 rewrote the state copied from stock and dropped AdvertiseRoutes.
+# Re-apply the owner's settings at every boot once tailscaled runs (idempotent): share the home network, do not accept
+# other subnets (same as stock: node suncomm-o2 advertises 192.168.100.0/24).
+START=95
+start() {
+	( i=0; while [ $i -lt 60 ]; do
+		tailscale status >/dev/null 2>&1 && { tailscale set --advertise-routes=192.168.100.0/24 --accept-routes=false && logger -t suncomm "tailscale prefs applied (192.168.100.0/24)"; break; }
+		sleep 5; i=$((i+1)); done ) </dev/null >/dev/null 2>&1 &
+}

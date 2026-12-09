@@ -1,0 +1,7 @@
+FROM suncomm-tools
+RUN apt-get update && apt-get install -y --no-install-recommends socat git tshark \
+    && rm -rf /var/lib/apt/lists/* || true
+RUN git clone --depth 1 https://github.com/P1sec/QCSuper.git /opt/qcsuper \
+ && python3 -m venv /opt/qcsenv \
+ && /opt/qcsenv/bin/pip install --no-cache-dir pyserial crcmod pycrate pyusb
+WORKDIR /opt/qcsuper

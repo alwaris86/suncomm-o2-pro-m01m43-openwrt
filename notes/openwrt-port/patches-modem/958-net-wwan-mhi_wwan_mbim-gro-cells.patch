@@ -1,0 +1,68 @@
+From: Suncomm O2 Pro port
+Subject: [PATCH] net: wwan: mhi_wwan_mbim: receive through gro_cells (NAPI + GRO)
+
+mhi_wwan_mbim copies every datagram of an MBIM NTB into a new skb and hands it to netif_rx()
+(backlog queue, no GRO). On the Suncomm O2 Pro (IPQ5018, no NSS offload in mainline) the CPU limits
+forwarded 5G traffic at ~230 Mbit/s with both cores at 90-100 %. Hand the datagrams to per-CPU
+GRO cells instead (as ip tunnels / vxlan do): TCP segments are merged before routing, NAT and
+forwarding, so the per-packet work runs once per aggregate. RPS still applies after GRO.
+---
+--- a/drivers/net/wwan/Kconfig
++++ b/drivers/net/wwan/Kconfig
+@@ -52,6 +52,7 @@
+ config MHI_WWAN_MBIM
+         tristate "MHI WWAN MBIM network driver for QCOM-based PCIe modems"
+         depends on MHI_BUS
++        select GRO_CELLS
+         help
+           MHI WWAN MBIM is a WWAN network driver for QCOM-based PCIe modems.
+           It implements MBIM over MHI, for IP data aggregation and muxing.
+--- a/drivers/net/wwan/mhi_wwan_mbim.c
++++ b/drivers/net/wwan/mhi_wwan_mbim.c
+@@ -27,6 +27,7 @@
+ #include <linux/usb/usbnet.h>
+ #include <linux/usb/cdc_ncm.h>
+ #include <linux/wwan.h>
++#include <net/gro_cells.h>
+ 
+ /* 3500 allows to optimize skb allocation, the skbs will basically fit in
+  * one 4K page. Large MBIM packets will simply be split over several MHI
+@@ -61,6 +62,9 @@
+ 	struct u64_stats_sync rx_syncp;
+ 
+ 	struct hlist_node hlnode;
++
++	/* Suncomm O2 Pro (T21): per-CPU NAPI + GRO for received datagrams */
++	struct gro_cells gro_cells;
+ };
+ 
+ struct mhi_mbim_context {
+@@ -353,7 +357,9 @@
+ 			u64_stats_add(&link->rx_bytes, skbn->len);
+ 			u64_stats_update_end(&link->rx_syncp);
+ 
+-			netif_rx(skbn);
++			skb_reset_mac_header(skbn);
++			skb_reset_network_header(skbn);
++			gro_cells_receive(&link->gro_cells, skbn);
+ 		}
+ unlock:
+ 		rcu_read_unlock();
+@@ -576,6 +582,9 @@
+ 	}
+ 	rcu_read_unlock();
+ 
++	if (gro_cells_init(&link->gro_cells, ndev))
++		return -ENOMEM;
++
+ 	/* Already protected by RTNL lock */
+ 	hlist_add_head_rcu(&link->hlnode, &mbim->link_list[LINK_HASH(if_id)]);
+ 
+@@ -590,6 +599,7 @@
+ 	hlist_del_init_rcu(&link->hlnode);
+ 	synchronize_rcu();
+ 
++	gro_cells_destroy(&link->gro_cells);
+ 	unregister_netdevice_queue(ndev, head);
+ }
+ 

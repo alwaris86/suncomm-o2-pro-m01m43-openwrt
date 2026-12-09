@@ -1,0 +1,70 @@
+From: Suncomm O2 Pro port
+Subject: [PATCH] bus: mhi: pci_generic: RM5xx own config with larger IP_HW0 rings; wwan: mhi_wwan_mbim refill RX early
+
+On the Suncomm O2 Pro (IPQ5018 + RM520N-GL) the MBIM downlink ran out of RX buffers at ~50-80 Mbit/s
+while the CPU was half idle (stock QSDK: ~330 Mbit/s). Give the RM5xx its own channel config with a
+512-element IP_HW0 downlink ring (was the shared EM1xx 128) and 2048-element data event rings, and
+refill the MBIM RX ring when 1/8 instead of 1/2 of it is free.
+---
+--- a/drivers/bus/mhi/host/pci_generic.c
++++ b/drivers/bus/mhi/host/pci_generic.c
+@@ -460,10 +460,47 @@
+ 	.sideband_wake = true,
+ };
+ 
++/*
++ * Quectel RM520N-GL (Suncomm O2 Pro): larger IP_HW0 rings than the shared EM1xx config (128) - the
++ * downlink ran out of RX buffers at ~50-80 Mbit/s while the CPU was half idle (dress rehearsal 3).
++ */
++static const struct mhi_channel_config mhi_quectel_rm5xx_channels[] = {
++	MHI_CHANNEL_CONFIG_UL(0, "NMEA", 32, 0),
++	MHI_CHANNEL_CONFIG_DL(1, "NMEA", 32, 0),
++	MHI_CHANNEL_CONFIG_UL_SBL(2, "SAHARA", 32, 0),
++	MHI_CHANNEL_CONFIG_DL_SBL(3, "SAHARA", 32, 0),
++	MHI_CHANNEL_CONFIG_UL(4, "DIAG", 32, 1),
++	MHI_CHANNEL_CONFIG_DL(5, "DIAG", 32, 1),
++	MHI_CHANNEL_CONFIG_UL(12, "MBIM", 32, 0),
++	MHI_CHANNEL_CONFIG_DL(13, "MBIM", 32, 0),
++	MHI_CHANNEL_CONFIG_UL(32, "DUN", 32, 0),
++	MHI_CHANNEL_CONFIG_DL(33, "DUN", 32, 0),
++	MHI_CHANNEL_CONFIG_UL_FP(34, "FIREHOSE", 32, 0),
++	MHI_CHANNEL_CONFIG_DL_FP(35, "FIREHOSE", 32, 0),
++	MHI_CHANNEL_CONFIG_HW_UL(100, "IP_HW0_MBIM", 256, 2),
++	MHI_CHANNEL_CONFIG_HW_DL(101, "IP_HW0_MBIM", 512, 3),
++};
++
++static struct mhi_event_config mhi_quectel_rm5xx_events[] = {
++	MHI_EVENT_CONFIG_CTRL(0, 128),
++	MHI_EVENT_CONFIG_DATA(1, 128),
++	MHI_EVENT_CONFIG_HW_DATA(2, 2048, 100),
++	MHI_EVENT_CONFIG_HW_DATA(3, 2048, 101)
++};
++
++static const struct mhi_controller_config modem_quectel_rm5xx_config = {
++	.max_channels = 128,
++	.timeout_ms = 20000,
++	.num_channels = ARRAY_SIZE(mhi_quectel_rm5xx_channels),
++	.ch_cfg = mhi_quectel_rm5xx_channels,
++	.num_events = ARRAY_SIZE(mhi_quectel_rm5xx_events),
++	.event_cfg = mhi_quectel_rm5xx_events,
++};
++
+ static const struct mhi_pci_dev_info mhi_quectel_rm5xx_info = {
+ 	.name = "quectel-rm5xx",
+ 	.edl = "qcom/prog_firehose_sdx6x.elf",
+-	.config = &modem_quectel_em1xx_config,
++	.config = &modem_quectel_rm5xx_config,
+ 	.bar_num = MHI_PCI_DEFAULT_BAR_NUM,
+ 	.dma_data_width = 32,
+ 	.mru_default = 32768,
+--- a/drivers/net/wwan/mhi_wwan_mbim.c
++++ b/drivers/net/wwan/mhi_wwan_mbim.c
+@@ -469,7 +469,7 @@
+ 	}
+ 
+ 	/* Refill if RX buffers queue becomes low */
+-	if (free_desc_count >= mbim->rx_queue_sz / 2)
++	if (free_desc_count >= mbim->rx_queue_sz / 8)	/* Suncomm O2 Pro: refill early (was / 2) */
+ 		schedule_delayed_work(&mbim->rx_refill, 0);
+ }
+ 

@@ -1,0 +1,219 @@
+<div align="center">
+
+# Suncomm O2 Pro → OpenWrt
+
+**Free, open firmware for the Suncomm O2 Pro (M01M43) 5G router, with the original Suncomm firmware kept as a safety net.**
+
+[![License: GPL-2.0](https://img.shields.io/badge/license-GPL--2.0-blue.svg)](LICENSE)
+![Status](https://img.shields.io/badge/status-testing-orange.svg)
+![OpenWrt](https://img.shields.io/badge/OpenWrt-snapshot%20·%20Linux%206.18-00B5E2.svg)
+![Target](https://img.shields.io/badge/target-qualcommax%2Fipq50xx-555.svg)
+![5G speed](https://img.shields.io/badge/5G%20on%20a%20phone-up%20to%20585%20Mbit%2Fs-2ea44f.svg)
+
+[What it is](#-what-is-this) · [Does it work?](#-what-works-and-what-does-not) · [Safety](#-how-your-router-stays-safe) · [Install](#-installing) · [First start](#-first-start-checklist) · [Technical details](#-technical-details) · [Disclaimer](#%EF%B8%8F-disclaimer)
+
+</div>
+
+---
+
+> [!IMPORTANT]
+> **Status: testing. There is no public download yet.**
+> OpenWrt runs every day on one real Suncomm O2 Pro (since December 2026) and passes the project's checks, but the
+> one-click installer and the first release are not published yet. This page explains what works today, how it was
+> tested, and how the install will work. Follow the project (Watch → Releases) to hear when the first release is out.
+
+## 📖 What is this?
+
+The Suncomm O2 Pro is a 5G home router. Out of the box it runs Suncomm's own firmware (the software inside the router).
+That firmware is based on a very old version of **OpenWrt**, the free router software used by millions of routers.
+
+This project makes a **modern OpenWrt** run on the same router:
+
+- 🆕 **Up-to-date software**: Linux 6.18 instead of Linux 4.4 from 2016, with current security fixes.
+- 🧩 **Apps**: the normal OpenWrt web page (LuCI) and its app store: ad blocking, VPN, traffic shaping, statistics and more.
+- 🚀 **Full speed**: the router's network accelerator (Qualcomm NSS) is used, so the router keeps up with the 5G link.
+- 🛟 **Nothing is lost**: the original Suncomm firmware stays in the router, untouched. You can switch back at any time.
+
+**Is it for me?**
+
+| | |
+|---|---|
+| ✅ | You own a **Suncomm O2 Pro, model M01M43** (Qualcomm IPQ5018 + Quectel RM520N-GL 5G modem). |
+| ✅ | You are comfortable following step-by-step instructions, and you can wait for the first release. |
+| ❌ | **Any other model**, even one that looks the same. A wrong firmware can make a router unusable. |
+| ❌ | You need a router that must never be down for an hour (installing takes ~15 minutes plus checks). |
+
+## ✅ What works and what does not
+
+Measured on a real router with real phones and laptops. "Stock" means the original Suncomm firmware on the same router, same SIM, same place.
+
+| Feature | Status | Result |
+|---|---|---|
+| 5G internet (Quectel RM520N-GL) | ✅ Works | **469–585 Mbit/s** on a phone over Wi-Fi (stock: 425 in the same spot) |
+| IPv6 | ✅ Works | Every home device gets a real public IPv6 address (stock: not possible) |
+| Wi-Fi 5 GHz | ✅ Works | Wi-Fi 6, 160 MHz, channel 128 (DFS). Available 1–2 minutes after start (radar check, required by law) |
+| Wi-Fi 2.4 GHz | ⚠️ Works, slower | ~44 Mbit/s close to the router in a crowded area; being investigated. Use 5 GHz for speed |
+| Network accelerator (Qualcomm NSS) | ✅ Works | CPU ≤ 57 % at ~500 Mbit/s. Uses a community NSS version, not official OpenWrt |
+| WAN socket (2.5 Gbit/s) | ✅ Works | Tested with a second router (ASUS) plugged in: 2.5 Gbit/s link, internet through the O2 |
+| LAN sockets 1 and 2 | 🔶 Not yet tested with a cable | The switch chip works; a cable test is still to be done |
+| Lights and buttons | ✅ Works | Signal lights, logo light button, reset button |
+| Web page (LuCI) over HTTPS | ✅ Works | All 58 menu pages checked |
+| Apps (System → Software) | ✅ Works | ~10,000 apps from the official OpenWrt servers |
+| Extra drivers (kmod) | 🔶 Ready, not published | A signed driver store for the exact kernel is built; it goes online with the public release |
+| Ad blocking, encrypted DNS, traffic shaping (SQM), statistics, watchdog | ✅ Works | Ad blocking: ~331,000 blocked domains |
+| Tailscale remote access (with its own web page) | ✅ Works | Reach the router and the home network from anywhere |
+| Speed tuning page | ✅ Works | CPU speed (up to 1296 MHz), core balancing, packet bundling; 16/16 tests passed |
+| Firmware switch page | ✅ Works | One click to start Suncomm again |
+| Bandwidth Monitor (per-device usage) | ❌ Not available | The NSS accelerator bypasses the counters it needs; removed from the image |
+| CPU above 1296 MHz | ❌ No | 1392 MHz froze the chip in 3 of 3 tries; 1296 MHz is the safe limit |
+| Updating from OpenWrt's own "Flash firmware" page | 🔶 Not yet rehearsed | Updates use the project's guarded method until this is tested |
+| Suncomm firmware updates while OpenWrt is installed | ❌ Don't | A Suncomm update overwrites the OpenWrt slot (see below) |
+
+<details>
+<summary><b>Long-term checks that passed</b></summary>
+
+- 6 hours of normal family use without a problem, then more than 7 hours on the next image.
+- Power unplugged and plugged back in: internet back after ~1 minute; all settings and ad lists reloaded by themselves.
+- Temperature: 65–75 °C under full load (the chip's limit is 100 °C).
+- Automatic return to Suncomm proven live several times (3 failed starts → Suncomm starts by itself).
+- Dozens of test rounds from 2026-11-28 to 2026-12-09; full log in [notes/findings.md](notes/findings.md).
+
+</details>
+
+## 🛟 How your router stays safe
+
+The router has **two places (slots) for firmware**. The design never touches the part that starts the router.
+
+```
+  ┌─────────────────────────────┐      ┌─────────────────────────────┐
+  │ Slot 1: SUNCOMM (original)  │      │ Slot 2: OpenWrt             │
+  │ never changed               │      │ installed here              │
+  └─────────────────────────────┘      └─────────────────────────────┘
+                 ▲                                   ▲
+                 └────── a small start-up setting ───┘
+                   "start OpenWrt; if it fails 3 times, start Suncomm"
+```
+
+| Safety feature | What it means for you |
+|---|---|
+| 🔁 **Firmware switch** | OpenWrt web page → *System → Firmware switch* → "Start Suncomm". Back in ~2 minutes. |
+| 🤖 **Automatic return** | If OpenWrt fails to start 3 times in a row, or loses the internet and can't repair it, the router starts Suncomm by itself. |
+| 🔌 **Emergency** | Unplug and plug the power 3 times, each within 5 minutes: Suncomm starts. |
+| 🧱 **Boot chain untouched** | The boot loader and the Wi-Fi calibration data are never written. |
+| 📦 **Black box** | OpenWrt records what went wrong, readable even from Suncomm. |
+
+> [!WARNING]
+> **Do not update the Suncomm firmware while OpenWrt is installed.** Suncomm always installs its updates into the
+> *other* slot, which is where OpenWrt lives, so OpenWrt would be erased (Suncomm keeps working).
+
+## 🔧 Installing
+
+> [!NOTE]
+> The installer is published with the first release. These are the steps it will follow, so you know what to expect.
+
+| Step | What happens | Who |
+|---|---|---|
+| 1. Check | Confirm the model (M01M43) and the Suncomm version (3.4.2) | you |
+| 2. Back up | A full copy of the router's memory chips is saved to your PC. Keep 2 copies (USB stick + cloud) | installer |
+| 3. Install | OpenWrt is written into the spare slot only, then read back and compared | installer |
+| 4. Start setting | The small start-up setting is written (with automatic return to Suncomm) | installer |
+| 5. First start | The router restarts into OpenWrt and confirms a good start after 5 minutes | automatic |
+
+**What you need:** a PC with Python 3 (tested on Windows), on the router's Wi-Fi; SSH access to the Suncomm firmware (its root password); about 1 hour; stable power.
+**No soldering, no cables, no serial adapter.**
+
+## 🏁 First start checklist
+
+| | Setting | Default | What to do |
+|---|---|---|---|
+| 1 | Web page | `https://192.168.100.1` | Your browser warns about the certificate (normal for a home router; it is the router's own). Choose "continue". |
+| 2 | Login | user **`root`**, password **`admin`** | **Change it at once:** *System → Administration*. The self-test warns until you do. |
+| 3 | Wi-Fi | One name on both bands, WPA2/WPA3 | *Network → Wireless*: set your own name and password. |
+| 4 | Country | MY (Malaysia) | *Network → Wireless → Advanced*: set **your** country; it decides the legal channels and power. |
+| 5 | Mobile data | APN `yes` | *Network → Interfaces → wwan*: set your provider's APN. |
+| 6 | Backup | – | *System → Backup*: download a settings backup to your PC. |
+
+The modem keeps its own identity and settings (stored inside the modem). OpenWrt only displays them and does not change them.
+
+## 🧪 Technical details
+
+<details>
+<summary><b>Hardware</b></summary>
+
+| Part | Chip | Notes |
+|---|---|---|
+| SoC | Qualcomm IPQ5018, 2× Cortex-A53 | Stock 1008 MHz; OpenWrt "Automatic" 1008–1296 MHz (schedutil) |
+| RAM | 512 MB | ~415 MB usable |
+| Flash | 4 MB SPI NOR (GD25LQ32) + 128 MB SPI NAND (GD5F1GQ5REYIG) | NOR = boot chain (never written except the 64 KB U-Boot environment); NAND = 2 firmware slots, UBI, ECC 8 |
+| Switch | Realtek RTL8367S-VB (family D, 0x6642) | DSA rtl8365mb + family-D patches; 2.5G HSGMII to the SoC, headerless CPU port |
+| WAN PHY | Realtek RTL8221B-VB-CG, 2.5G | switch extint 1, SerDes 1 |
+| 5G modem | Quectel RM520N-GL (PCIe, MHI) | PCI 17cb:0308 sub 17cb:5201; MBIM data via ModemManager |
+| Wi-Fi | IPQ5018 (2.4 GHz, 2×2) + QCN6122 (5 GHz) | ath11k; calibration from the ART partition |
+| Boot | U-Boot 2016.01, secure boot off | boots an arm64 FIT image from the spare slot |
+| Console | UART ttyMSM0 115200 8N1 (pads J45) | not needed for the install |
+
+</details>
+
+<details>
+<summary><b>Software in the image</b></summary>
+
+- **Base:** OpenWrt snapshot on the community NSS tree (kuncy7/openwrt-nss-edma, commit 413c855), Linux 6.18, target `qualcommax/ipq50xx`, aarch64.
+- **Project patches:** RTL8367S family-D support, headerless CPU port, WAN SerDes 1, RM520N-GL PCI ID (Quectel RM5xx profile), MHI ring and modem power fixes. See [notes/openwrt-port/](notes/openwrt-port/).
+- **Device tree:** [notes/dts/ipq5018-suncomm-o2.dts](notes/dts/ipq5018-suncomm-o2.dts).
+- **Apps included:** LuCI (HTTPS), ModemManager + modem status page, SQM (cake), Adblock, HTTPS DNS proxy, Statistics (collectd), Watchcat, Tailscale + its page, Speed tuning page, Firmware switch page, package manager (apk).
+- **Defaults:** GRO off on the modem link, receive work on core 1, flow offloading off (the NSS accelerator does it), 5 GHz channel 128 HE160, 2.4 GHz channel 6 HE20.
+- **Self-test:** `suncomm-selftest` checks ~24 items (LAN, Wi-Fi, 5G, IPv6, password, …).
+- **Build:** Docker-based, reproducible from a recorded commit: [notes/tools/docker/openwrt_build_nss.sh](notes/tools/docker/openwrt_build_nss.sh).
+
+</details>
+
+<details>
+<summary><b>How it was tested (methods and tools)</b></summary>
+
+| Method | Tools | Where |
+|---|---|---|
+| Full flash backup with checksums, verified twice | Python + paramiko (SSH), md5 | [suncomm_openwrt_recon.py](suncomm_openwrt_recon.py) |
+| Boot chain facts (secure boot, load limits) | disassembly with capstone, U-Boot source | [docs/METHODS.md](docs/METHODS.md) |
+| Drivers for the switch and WAN PHY | reading the stock driver + upstream patches | [notes/openwrt-port/](notes/openwrt-port/) |
+| Image checks before every test | QEMU, dt-schema, image unpacking | [notes/tools/](notes/tools/) |
+| Start-up setting rehearsed in an emulator first | fw_printenv, QEMU | [notes/software_ramboot_plan.md](notes/software_ramboot_plan.md) |
+| Live tests from the spare slot (dozens of rounds) | guarded writes + read-back, automatic return to stock | [notes/findings.md](notes/findings.md) |
+| Speed and stability | Speedtest on real phones/PCs, router-side load tests, temperature/CPU logging | [notes/openwrt-port/PLANC_NSS.md](notes/openwrt-port/PLANC_NSS.md) |
+| Web page tests | scripted logins and Save & Apply through LuCI's own API | [notes/tools/webui_tune_test.py](notes/tools/webui_tune_test.py) |
+| Security scan of the stock firmware | Nmap, CVE lookup | [docs/METHODS.md](docs/METHODS.md) |
+
+</details>
+
+<details>
+<summary><b>All documents</b></summary>
+
+| Document | For |
+|---|---|
+| [STATUS.md](STATUS.md) | Progress dashboard and the full pre-install checklist |
+| [docs/OVERVIEW.md](docs/OVERVIEW.md) | The project story in plain English, then the technical summary |
+| [docs/SAFETY.md](docs/SAFETY.md) | Safety rules and restore procedures |
+| [docs/METHODS.md](docs/METHODS.md) | How each problem was solved |
+| [docs/GLOSSARY.md](docs/GLOSSARY.md) | Words like UART, NAND, UBI, slot, in simple terms |
+| [notes/openwrt-port/RESTORE_STOCK.md](notes/openwrt-port/RESTORE_STOCK.md) | Going back to Suncomm, 4 levels |
+| [docs/README.md](docs/README.md) | Map of all documents |
+
+</details>
+
+## 🤝 Help and contributing
+
+- Found a problem or have the same router? [Open an issue](../../issues/new/choose). Please **never post** your IMEI, SIM number, passwords or photos of the router's label.
+- Security problem? See [SECURITY.md](SECURITY.md).
+- Code and patches: [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## ⚠️ Disclaimer
+
+- This is an **independent community project**. It is **not affiliated with, endorsed or supported by** Suncomm, Qualcomm, Quectel, Realtek or your mobile provider. All names are trademarks of their owners.
+- Installing other firmware **may void your warranty** and may break your provider's terms of service. Check first.
+- Everything here is provided **"as is", without any warranty** (see the GPL-2.0 licence). You use it at your own risk. The authors are not responsible for damaged devices, lost data, service interruptions or costs.
+- **Radio rules:** you are responsible for using the Wi-Fi channels and power allowed in your country. Set your own country code.
+- Always make and keep a **full backup** before installing.
+
+## 📜 Licence and credits
+
+- Code, device tree, patches and documents: **[GPL-2.0](LICENSE)**, the same licence as OpenWrt and Linux.
+- Built on the work of the OpenWrt project and the community IPQ5018 / NSS ports: kuncy7 (openwrt-nss-edma), gusfm, Julius Bairaktaris, and the GL.iNet GL-B3000, TP-Link EX511 v2 / Archer AX55, Xunison D50 5G and Cudy P4 ports.

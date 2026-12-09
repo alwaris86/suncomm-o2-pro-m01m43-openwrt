@@ -1,0 +1,45 @@
+#!/bin/sh /etc/rc.common
+# Suncomm O2 Pro: start the 2.4 GHz Wi-Fi late (T9b workaround).
+# Finding (N4-auto runs 8/8b/8c/8d/8e, 2026-12-01, real router): when the 2.4 GHz AP (IPQ5018 internal radio)
+# starts with everything else at boot (~29 s uptime) the board resets silently 1-2 min later (no kernel message).
+# Started at 126 s or later it ran 13 min stable together with 5G, 5 GHz DFS and load. Cause unknown
+# (power draw at boot with modem attach + 2.4 GHz PA is one hypothesis).
+# Method: before netifd (START 19 < network 20) the 2.4 GHz radio is marked disabled for this boot; a
+# background job enables it again once uptime >= WIFI24_AT seconds. Only radios the user left enabled are
+# touched (marker option suncomm_late=1), so switching 2.4 GHz off in LuCI still works.
+
+START=19
+WIFI24_AT=130
+
+radios_2g() {
+	uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)=wifi-device$/\1/p" | while read -r r; do
+		[ "$(uci -q get wireless.$r.band)" = 2g ] && echo "$r"
+	done
+}
+
+start() {
+	for r in $(radios_2g); do
+		# user switched it off (and it is not our own boot-time hold) -> leave it alone
+		if [ "$(uci -q get wireless.$r.disabled)" = 1 ] && [ "$(uci -q get wireless.$r.suncomm_late)" != 1 ]; then
+			continue
+		fi
+		uci set wireless.$r.disabled='1'
+		uci set wireless.$r.suncomm_late='1'
+	done
+	uci commit wireless
+	(
+		while [ "$(cut -d. -f1 /proc/uptime)" -lt "$WIFI24_AT" ]; do sleep 5; done
+		started=''
+		for r in $(radios_2g); do
+			[ "$(uci -q get wireless.$r.suncomm_late)" = 1 ] || continue
+			uci set wireless.$r.disabled='0'
+			uci -q delete wireless.$r.suncomm_late
+			started="$started $r"
+		done
+		uci commit wireless
+		# Start ONLY the 2.4 GHz radio(s) by name. A plain "wifi up" reconfigures every radio: in DR10 (2026-12-05)
+		# it restarted the 5 GHz AP at 133 s (DFS channel -> another 60 s CAC), and clients fell back to 2.4 GHz.
+		for r in $started; do wifi up "$r"; done
+		logger -t wifi24-late "2.4 GHz Wi-Fi started at uptime $(cut -d' ' -f1 /proc/uptime) s"
+	) </dev/null >/dev/null 2>&1 &
+}

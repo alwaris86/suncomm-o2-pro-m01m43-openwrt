@@ -1,0 +1,23 @@
+From: Suncomm O2 Pro port <noreply@localhost>
+Subject: [PATCH] bus: mhi: host: pci_generic: add Quectel RM520N-GL Qualcomm-ID variant
+
+The RM520N-GL in the Suncomm O2 Pro enumerates as 17cb:0308 with subsystem
+17cb:5201 and would bind the generic qcom-sdx65m profile. Use the Quectel
+RM5xx profile (MBIM data channel IP_HW0_MBIM, AT/NMEA ports) instead.
+
+---
+--- a/drivers/bus/mhi/host/pci_generic.c
++++ b/drivers/bus/mhi/host/pci_generic.c
+@@ -982,6 +982,12 @@
+ 	/* Foxconn T99W696, all variants */
+ 	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x0308, PCI_VENDOR_ID_FOXCONN, PCI_ANY_ID),
+ 		.driver_data = (kernel_ulong_t) &mhi_foxconn_t99w696_info },
++	/* Quectel RM520N-GL (sdx6x) with Qualcomm IDs 17cb:0308, subsystem 17cb:5201
++	 * (seen in Suncomm O2 Pro and GL.iNet GL-X3000). Without this it falls to the
++	 * generic sdx65 profile, whose data channel is IP_HW0 instead of IP_HW0_MBIM.
++	 */
++	{ PCI_DEVICE_SUB(PCI_VENDOR_ID_QCOM, 0x0308, PCI_VENDOR_ID_QCOM, 0x5201),
++		.driver_data = (kernel_ulong_t) &mhi_quectel_rm5xx_info },
+ 	{ PCI_DEVICE(PCI_VENDOR_ID_QCOM, 0x0308),
+ 		.driver_data = (kernel_ulong_t) &mhi_qcom_sdx65_info },
+ 	/* Telit FN990B40 (sdx72) */

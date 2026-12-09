@@ -1,0 +1,347 @@
+From: Suncomm O2 Pro port <noreply@localhost>
+Subject: [PATCH] net: dsa: realtek: rtl8365mb: support the RTL8367D SerDes 1 (ext interface 1, port 7)
+
+The RTL8367D (RTL8367S-VB / marked RTL8367SC, chip id 0x6642) has a second
+SerDes behind external interface 1 (port 7). On the Suncomm O2 Pro the vendor
+driver runs it in HSGMII, forced 2500, as the WAN port (2.5G PHY behind it).
+Applies on top of the family-D patches (950/951 here = gusfm 946/947).
+
+- one phylink PCS per SerDes; mac_select_pcs picks it by the port's ext
+  interface id
+- SerDes indirect access selector 13 (SDS0) / 15 (SDS1)
+- SDS1 setup from dal_rtl8367d_port_macForceLinkExt_set(EXT_PORT1): clear
+  0x1305[7:4] and 0x1D70 bit 13, same jam table, 0x1D78 enable bits 9+10,
+  0x1D78[4:0] = mode; 0x13E8 is written for SDS0 only
+- advertise { 7, 1, SGMII | HSGMII } for RTL8367S-VB
+
+Not yet: raising the port 7 rate limiters (port 6 only today), so the
+port may be capped near 1 Gbps.
+
+Untested on hardware (to be tested via initramfs RAM boot).
+---
+--- a/drivers/net/dsa/realtek/rtl8365mb_main.c
++++ b/drivers/net/dsa/realtek/rtl8365mb_main.c
+@@ -376,6 +376,17 @@
+ #define RTL8367D_EXT0_SDS_CFG_REG		0x13E8
+ #define   RTL8367D_EXT0_SDS_CFG_MASK		0x00C0
+ #define   RTL8367D_EXT0_SDS_CFG_VALUE		0x0040
++/* SerDes 1 (external interface 1, port 7), from the vendor driver's
++ * dal_rtl8367d_port_macForceLinkExt_set() for EXT_PORT1 in HSGMII/SGMII mode:
++ * the EXT1 nibble of the digital interface select register is cleared, bit 13
++ * of 0x1D70 is cleared, and only enable bits 9 and 10 of the SDS1 misc register
++ * are set (SDS0 uses bits 10 and 11; this driver sets 9-11 there).
++ */
++#define RTL8367D_EXT1_SEL_REG			0x1305
++#define   RTL8367D_EXT1_SEL_MASK		0x00F0
++#define RTL8367D_EXT1_CFG_REG			0x1D70
++#define   RTL8367D_EXT1_CFG_BIT13_MASK		0x2000
++#define   RTL8367D_SDS1_MISC_EN_MASK		0x0600
+ 
+ /* SerDes auto-polling control. It shares the indirect access window, so the
+  * vendor driver stops it around every indirect access, and enables it once
+@@ -863,13 +874,13 @@
+ 		.family = RTL8365MB_FAMILY_D,
+ 		.extints = {
+ 			{ 6, 0, PHY_INTF(SGMII) | PHY_INTF(HSGMII) },
+-			/* Interface 1 (port 7) is an RGMII/MII interface on
+-			 * this part, but its configuration registers moved
+-			 * with the D die and rtl8365mb_ext_config_rgmii()
+-			 * still writes the RTL8367C ones. Not advertised until
+-			 * a D path exists, so a DTS using it fails to probe
+-			 * instead of coming up with a silently dead link.
++			/* Interface 1 (port 7) also has a SerDes (SDS1). The
++			 * vendor driver runs it in HSGMII on the Suncomm O2 Pro
++			 * (2.5G WAN PHY behind it). Only the SerDes modes are
++			 * advertised: the RGMII/MII path of this interface
++			 * still lacks a D-family implementation.
+ 			 */
++			{ 7, 1, PHY_INTF(SGMII) | PHY_INTF(HSGMII) },
+ 		},
+ 		.jam_table = rtl8365mb_init_jam_8365mb_vc,
+ 		.jam_size = ARRAY_SIZE(rtl8365mb_init_jam_8365mb_vc),
+@@ -965,7 +976,8 @@
+  * @cpu: CPU tagging and CPU port configuration for this chip
+  * @mib_lock: prevent concurrent reads of MIB counters
+  * @ports: per-port data
+- * @pcs: PCS for the SerDes external interface
++ * @sds_pcs: PCS per SerDes (SerDes 0 = ext interface 0; on the RTL8367D
++ *           SerDes 1 = ext interface 1)
+  * @sds_supported: SerDes tuning parameters match the chip option, so the
+  *                 SerDes interface modes can be advertised
+  *
+@@ -978,11 +990,17 @@
+ 	struct rtl8365mb_cpu cpu;
+ 	struct mutex mib_lock;
+ 	struct rtl8365mb_port ports[RTL8365MB_MAX_NUM_PORTS];
+-	struct phylink_pcs pcs;
++	struct rtl8365mb_pcs {
++		struct phylink_pcs pcs;
++		struct rtl8365mb *mb;
++		unsigned int sds;
++	} sds_pcs[2];
+ 	bool sds_supported;
+ };
+ 
+-#define pcs_to_rtl8365mb(_pcs) container_of((_pcs), struct rtl8365mb, pcs)
++#define pcs_to_sds_pcs(_pcs) container_of((_pcs), struct rtl8365mb_pcs, pcs)
++#define pcs_to_rtl8365mb(_pcs) (pcs_to_sds_pcs(_pcs)->mb)
++#define pcs_to_sds(_pcs) (pcs_to_sds_pcs(_pcs)->sds)
+ 
+ static int rtl8365mb_phy_poll_busy(struct realtek_priv *priv)
+ {
+@@ -1293,12 +1311,15 @@
+ 
+ /* The indirect access command register carries a SerDes selector in its low
+  * bits. The RTL8367C has a single SerDes and leaves them at zero; on the
+- * RTL8367D the SerDes behind external interface 0 is selector 13.
++ * RTL8367D the SerDes behind external interface 0 is selector 13 and the one
++ * behind external interface 1 is selector 15 (vendor sgmiiNway_set: EXT_PORT0
++ * -> 0xd, EXT_PORT1 -> 0xf).
+  */
+-static u32 rtl8365mb_sds_indacs_sel(struct realtek_priv *priv)
++static u32 rtl8365mb_sds_indacs_sel(struct realtek_priv *priv, unsigned int sds)
+ {
+ 	if (rtl8365mb_family_is_d(priv))
+-		return RTL8367D_SDS_INDACS_SEL_SDS0;
++		return sds ? RTL8367D_SDS_INDACS_SEL_SDS1 :
++			     RTL8367D_SDS_INDACS_SEL_SDS0;
+ 
+ 	return 0;
+ }
+@@ -1335,7 +1356,8 @@
+ 	return regmap_write(priv->map, RTL8367D_SDS_POLLING_REG, saved);
+ }
+ 
+-static int rtl8365mb_sds_write(struct realtek_priv *priv, u16 addr, u16 data)
++static int rtl8365mb_sds_write(struct realtek_priv *priv, unsigned int sds,
++			       u16 addr, u16 data)
+ {
+ 	u32 polling;
+ 	int ret;
+@@ -1359,7 +1381,7 @@
+ 	ret = regmap_write(priv->map, RTL8365MB_SDS_INDACS_CMD_REG,
+ 			   RTL8365MB_SDS_INDACS_CMD_RUN_MASK |
+ 			   RTL8365MB_SDS_INDACS_CMD_WR_MASK |
+-			   rtl8365mb_sds_indacs_sel(priv));
++			   rtl8365mb_sds_indacs_sel(priv, sds));
+ 
+ out_resume:
+ 	/* Resume even after a failed access: the polling engine is what keeps
+@@ -1374,7 +1396,8 @@
+ 	return ret;
+ }
+ 
+-static int rtl8365mb_sds_read(struct realtek_priv *priv, u16 addr, u16 *data)
++static int rtl8365mb_sds_read(struct realtek_priv *priv, unsigned int sds,
++			      u16 addr, u16 *data)
+ {
+ 	u32 polling;
+ 	u32 val;
+@@ -1390,7 +1413,7 @@
+ 
+ 	ret = regmap_write(priv->map, RTL8365MB_SDS_INDACS_CMD_REG,
+ 			   RTL8365MB_SDS_INDACS_CMD_RUN_MASK |
+-			   rtl8365mb_sds_indacs_sel(priv));
++			   rtl8365mb_sds_indacs_sel(priv, sds));
+ 	if (ret)
+ 		goto out_resume;
+ 
+@@ -1525,8 +1548,12 @@
+  * with phylink (see below).
+  */
+ static int rtl8367d_pcs_config_serdes(struct realtek_priv *priv,
++				      unsigned int sds,
+ 				      phy_interface_t interface)
+ {
++	u32 misc_reg = sds ? RTL8367D_SDS1_MISC_REG : RTL8367D_SDS0_MISC_REG;
++	u32 misc_en = sds ? RTL8367D_SDS1_MISC_EN_MASK :
++			    RTL8367D_SDS_MISC_EN_MASK;
+ 	const struct rtl8365mb_jam_tbl_entry *sds_jam;
+ 	size_t sds_jam_size;
+ 	u32 mode;
+@@ -1567,27 +1594,42 @@
+ 	if (ret)
+ 		return ret;
+ 
++	if (sds) {
++		/* EXT1: clear the RGMII/MII mode nibble and bit 13 of 0x1D70
++		 * before the SerDes is set up, as the vendor driver does.
++		 */
++		ret = regmap_update_bits(priv->map, RTL8367D_EXT1_SEL_REG,
++					 RTL8367D_EXT1_SEL_MASK, 0);
++		if (ret)
++			return ret;
++
++		ret = regmap_update_bits(priv->map, RTL8367D_EXT1_CFG_REG,
++					 RTL8367D_EXT1_CFG_BIT13_MASK, 0);
++		if (ret)
++			return ret;
++	}
++
+ 	/* Tune the SerDes with vendor-prescribed parameters */
+ 	for (i = 0; i < sds_jam_size; i++) {
+-		ret = rtl8365mb_sds_write(priv, sds_jam[i].reg,
++		ret = rtl8365mb_sds_write(priv, sds, sds_jam[i].reg,
+ 					  sds_jam[i].val);
+ 		if (ret)
+ 			return ret;
+ 	}
+ 
+-	ret = regmap_update_bits(priv->map, RTL8367D_EXT0_SDS_CFG_REG,
+-				 RTL8367D_EXT0_SDS_CFG_MASK,
+-				 RTL8367D_EXT0_SDS_CFG_VALUE);
+-	if (ret)
+-		return ret;
++	if (!sds) {
++		ret = regmap_update_bits(priv->map, RTL8367D_EXT0_SDS_CFG_REG,
++					 RTL8367D_EXT0_SDS_CFG_MASK,
++					 RTL8367D_EXT0_SDS_CFG_VALUE);
++		if (ret)
++			return ret;
++	}
+ 
+-	ret = regmap_update_bits(priv->map, RTL8367D_SDS0_MISC_REG,
+-				 RTL8367D_SDS_MISC_EN_MASK,
+-				 RTL8367D_SDS_MISC_EN_MASK);
++	ret = regmap_update_bits(priv->map, misc_reg, misc_en, misc_en);
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = regmap_update_bits(priv->map, RTL8367D_SDS0_MISC_REG,
++	ret = regmap_update_bits(priv->map, misc_reg,
+ 				 RTL8367D_SDS_MISC_MODE_MASK, mode);
+ 	if (ret)
+ 		return ret;
+@@ -1608,6 +1650,7 @@
+ 	const struct rtl8365mb_jam_tbl_entry *sds_jam;
+ 	const int id = RTL8365MB_SDS_EXT_INTERFACE_ID;
+ 	struct rtl8365mb *mb = pcs_to_rtl8365mb(pcs);
++	unsigned int sds = pcs_to_sds(pcs);
+ 	struct realtek_priv *priv;
+ 	size_t sds_jam_size;
+ 	u32 mode;
+@@ -1618,7 +1661,7 @@
+ 	priv = mb->priv;
+ 
+ 	if (mb->chip_info->family == RTL8365MB_FAMILY_D) {
+-		ret = rtl8367d_pcs_config_serdes(priv, interface);
++		ret = rtl8367d_pcs_config_serdes(priv, sds, interface);
+ 		if (ret)
+ 			return ret;
+ 
+@@ -1663,7 +1706,7 @@
+ 
+ 	/* Tune the SerDes with vendor-prescribed parameters */
+ 	for (i = 0; i < sds_jam_size; i++) {
+-		ret = rtl8365mb_sds_write(priv, sds_jam[i].reg,
++		ret = rtl8365mb_sds_write(priv, sds, sds_jam[i].reg,
+ 					  sds_jam[i].val);
+ 		if (ret)
+ 			return ret;
+@@ -1690,7 +1733,7 @@
+ 	/* Take the SerDes out of reset. The vendor driver does this only
+ 	 * after the SerDes mux and the interface mode are configured.
+ 	 */
+-	ret = rtl8365mb_sds_write(priv, RTL8365MB_SDS_REG_RESET,
++	ret = rtl8365mb_sds_write(priv, sds, RTL8365MB_SDS_REG_RESET,
+ 				  RTL8365MB_SDS_RESET_DEASSERT);
+ 	if (ret)
+ 		return ret;
+@@ -1700,12 +1743,12 @@
+ 	 * This flushes the FIFOs and ensures a clean state for the link,
+ 	 * preventing silent drops and CRC errors.
+ 	 */
+-	ret = rtl8365mb_sds_write(priv, RTL8365MB_SDS_REG_BMCR,
++	ret = rtl8365mb_sds_write(priv, sds, RTL8365MB_SDS_REG_BMCR,
+ 				  RTL8365MB_SDS_BMCR_DPRST_PHASE1);
+ 	if (ret)
+ 		return ret;
+ 
+-	ret = rtl8365mb_sds_write(priv, RTL8365MB_SDS_REG_BMCR,
++	ret = rtl8365mb_sds_write(priv, sds, RTL8365MB_SDS_REG_BMCR,
+ 				  RTL8365MB_SDS_BMCR_DPRST_PHASE2);
+ 	if (ret)
+ 		return ret;
+@@ -1714,14 +1757,14 @@
+ 	 * forced from rtl8365mb_pcs_link_up() instead.
+ 	 */
+ disable_nway:
+-	ret = rtl8365mb_sds_read(priv, RTL8365MB_SDS_REG_NWAY, &val);
++	ret = rtl8365mb_sds_read(priv, sds, RTL8365MB_SDS_REG_NWAY, &val);
+ 	if (ret)
+ 		return ret;
+ 
+ 	val &= ~RTL8365MB_SDS_NWAY_EN_MASK;
+ 	val |= RTL8365MB_SDS_NWAY_RESTART_MASK;
+ 
+-	return rtl8365mb_sds_write(priv, RTL8365MB_SDS_REG_NWAY, val);
++	return rtl8365mb_sds_write(priv, sds, RTL8365MB_SDS_REG_NWAY, val);
+ }
+ 
+ static bool rtl8365mb_interface_is_serdes(phy_interface_t interface)
+@@ -1746,6 +1789,7 @@
+ {
+ 	struct rtl8365mb *mb = pcs_to_rtl8365mb(pcs);
+ 	struct realtek_priv *priv = mb->priv;
++	unsigned int sds = pcs_to_sds(pcs);
+ 	u16 status;
+ 	u32 val;
+ 	int ret;
+@@ -1757,7 +1801,7 @@
+ 	 * rtl8365mb_pcs_config()), so the link status register can be read
+ 	 * directly through the SDS_INDACS window without racing the auto-poll.
+ 	 */
+-	ret = rtl8365mb_sds_read(priv, RTL8365MB_SDS_REG_LINK_STATUS, &status);
++	ret = rtl8365mb_sds_read(priv, sds, RTL8365MB_SDS_REG_LINK_STATUS, &status);
+ 	if (ret) {
+ 		state->link = false;
+ 		return;
+@@ -2061,9 +2105,18 @@
+ 	struct dsa_port *dp = dsa_phylink_to_port(config);
+ 	struct realtek_priv *priv = dp->ds->priv;
+ 	struct rtl8365mb *mb = priv->chip_data;
++	const struct rtl8365mb_extint *extint;
+ 
+-	if (rtl8365mb_interface_is_serdes(interface))
+-		return &mb->pcs;
++	if (rtl8365mb_interface_is_serdes(interface)) {
++		/* On the RTL8367D each external interface has its own SerDes:
++		 * interface 0 -> SerDes 0, interface 1 -> SerDes 1. The
++		 * RTL8367C has a single SerDes.
++		 */
++		extint = rtl8365mb_get_port_extint(priv, dp->index);
++		if (rtl8365mb_family_is_d(priv) && extint && extint->id == 1)
++			return &mb->sds_pcs[1].pcs;
++		return &mb->sds_pcs[0].pcs;
++	}
+ 
+ 	return NULL;
+ }
+@@ -3395,17 +3448,21 @@
+ 	struct rtl8365mb *mb;
+ 	struct dsa_port *dp;
+ 	int ret;
++	int i;
+ 
+ 	mb = priv->chip_data;
+ 	cpu = &mb->cpu;
+ 
+-	mb->pcs.ops = &rtl8365mb_pcs_ops;
++	for (i = 0; i < ARRAY_SIZE(mb->sds_pcs); i++) {
++		mb->sds_pcs[i].pcs.ops = &rtl8365mb_pcs_ops;
++		mb->sds_pcs[i].mb = mb;
++		mb->sds_pcs[i].sds = i;
++		/* The SerDes has no link interrupt wired up, so phylink must
++		 * poll the PCS for link changes.
++		 */
++		mb->sds_pcs[i].pcs.poll = true;
++	}
+ 
+-	/* The SerDes has no link interrupt wired up, so phylink must poll the
+-	 * PCS for link changes when it tracks the link through pcs_get_state()
+-	 * (in-band mode with autonegotiation disabled).
+-	 */
+-	mb->pcs.poll = true;
+ 
+ 	ret = rtl8365mb_reset_chip(priv);
+ 	if (ret) {
