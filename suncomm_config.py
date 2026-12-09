@@ -11,7 +11,7 @@ CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suncomm_
 
 DEFAULT = {
     "ROUTER_WIFI": "192.168.100.1",
-    "ROUTER_ZT":   "10.123.174.201",
+    "ROUTER_ZT":   "",
     "USER":        "root",
     "PASS":        "",
     "PORT":        22,

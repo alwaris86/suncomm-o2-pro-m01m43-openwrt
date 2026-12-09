@@ -10,7 +10,9 @@
 ![Target](https://img.shields.io/badge/target-qualcommax%2Fipq50xx-555.svg)
 ![5G speed](https://img.shields.io/badge/5G%20on%20a%20phone-up%20to%20585%20Mbit%2Fs-2ea44f.svg)
 
-[What it is](#-what-is-this) · [Does it work?](#-what-works-and-what-does-not) · [Safety](#-how-your-router-stays-safe) · [Install](#-installing) · [First start](#-first-start-checklist) · [Technical details](#-technical-details) · [Disclaimer](#%EF%B8%8F-disclaimer)
+**[👉 Step-by-step guide (no coding)](docs/STEP_BY_STEP.md)**
+
+[What it is](#-what-is-this) · [Does it work?](#-what-works-and-what-does-not) · [Pros and cons](#%EF%B8%8F-pros-and-cons) · [Safety](#-how-your-router-stays-safe) · [Install](#-installing) · [First start](#-first-start-checklist) · [Technical details](#-technical-details) · [Disclaimer](#%EF%B8%8F-disclaimer)
 
 </div>
 
@@ -80,6 +82,46 @@ Measured on a real router with real phones and laptops. "Stock" means the origin
 
 </details>
 
+## ⚖️ Pros and cons
+
+Should you replace Suncomm's firmware with OpenWrt? An honest list.
+
+### 👍 Pros
+
+| | Benefit | Details |
+|---|---|---|
+| 🚀 | **Faster 5G on your devices** | 469–585 Mbit/s on a phone vs 425 with Suncomm, same place and SIM |
+| 🌐 | **Real IPv6 for every device** | Not possible with Suncomm's firmware |
+| 🔒 | **Current security fixes** | Linux 6.18 and today's OpenWrt instead of a 2016 kernel and OpenWrt 15.05 |
+| 🧩 | **~10,000 free apps** | Install and remove them in the web page (*System → Software*) |
+| 🛡️ | **Ad blocking for the whole home** | Adblock: ~331,000 ad and tracking domains blocked |
+| 🕵️ | **Private DNS** | Encrypted DNS (DNS over HTTPS) built in |
+| 🌍 | **Remote access** | Tailscale with its own page: reach the router and your home network from anywhere |
+| 📶 | **Smoother under load** | SQM (cake) traffic shaping keeps calls and games responsive during downloads |
+| 📊 | **More insight** | Statistics graphs, Wi-Fi channel analysis, neighbour scan, 5G signal details |
+| ⚙️ | **Speed tuning page** | CPU up to 1296 MHz (Suncomm: 1008), core balancing, one click |
+| 🧑‍🔧 | **You are in control** | Every setting is visible and changeable; no hidden vendor remote-command service (Suncomm's is not present) |
+| 🛟 | **Suncomm kept** | One click back to Suncomm, automatic return if OpenWrt fails |
+| 🤝 | **Open and documented** | All code, patches and test results are public (GPL-2.0) |
+
+### 👎 Cons
+
+| | Drawback | Details |
+|---|---|---|
+| 🧪 | **Still in testing** | Runs well on the developer's router, but no public release yet and few testers |
+| 🏢 | **No official support** | Not supported by Suncomm, OpenWrt or your provider; may void the warranty or break your provider's terms |
+| 🔄 | **No Suncomm updates while installed** | A Suncomm update would erase OpenWrt (switch to Suncomm only; ask before updating) |
+| 🧭 | **Updates come from this project** | Official OpenWrt has no image for this router; the NSS accelerator uses a community version, not official OpenWrt |
+| 🐢 | **2.4 GHz Wi-Fi slower than expected** | ~44 Mbit/s close by in a crowded area; under investigation. 5 GHz is fast |
+| 🔌 | **LAN sockets not yet tested with a cable** | The switch chip works (proven with the WAN socket); a cable test is pending |
+| 📉 | **No per-device data usage page** | Bandwidth Monitor can't count traffic that goes through the NSS accelerator |
+| 🔧 | **Drivers only from this project** | Extra kernel drivers must match the exact build; they come from the project's driver store, not from OpenWrt |
+| 🆕 | **Updates inside OpenWrt not rehearsed yet** | Don't use *Flash new firmware* until the project says it is tested |
+| 📝 | **Some setup by hand** | Change the default password, set country and APN yourself; settings don't copy over from Suncomm |
+| 🧠 | **Some technical comfort needed** | Following steps, reading messages, keeping backups |
+| 📱 | **Suncomm-only features are gone while OpenWrt runs** | Suncomm's own web pages and its mesh pairing button |
+| ⚠️ | **Small risk remains** | Every flash carries some risk. The design never writes the boot chain and keeps Suncomm, but a backup is still a must |
+
 ## 🛟 How your router stays safe
 
 The router has **two places (slots) for firmware**. The design never touches the part that starts the router.
@@ -108,18 +150,16 @@ The router has **two places (slots) for firmware**. The design never touches the
 
 ## 🔧 Installing
 
-> [!NOTE]
-> The installer is published with the first release. These are the steps it will follow, so you know what to expect.
+**➡️ Follow the [step-by-step guide](docs/STEP_BY_STEP.md).** It explains which programs to use, what to click and what you should see.
 
-| Step | What happens | Who |
+| Part | What | Available |
 |---|---|---|
-| 1. Check | Confirm the model (M01M43) and the Suncomm version (3.4.2) | you |
-| 2. Back up | A full copy of the router's memory chips is saved to your PC. Keep 2 copies (USB stick + cloud) | installer |
-| 3. Install | OpenWrt is written into the spare slot only, then read back and compared | installer |
-| 4. Start setting | The small start-up setting is written (with automatic return to Suncomm) | installer |
-| 5. First start | The router restarts into OpenWrt and confirms a good start after 5 minutes | automatic |
+| 1–3 | Prepare the PC (Python), connect, check the router model | ✅ today |
+| 4 | Full backup of the router to your PC (read-only) | ✅ today |
+| 5 | Install OpenWrt into the spare slot | ⏳ with the first release |
+| 6–7 | First start, switching between OpenWrt and Suncomm | ⏳ with the first release |
 
-**What you need:** a PC with Python 3 (tested on Windows), on the router's Wi-Fi; SSH access to the Suncomm firmware (its root password); about 1 hour; stable power.
+**What you need:** a PC with Python 3 (tested on Windows), the router's admin password, about 1 hour, stable power.
 **No soldering, no cables, no serial adapter.**
 
 ## 🏁 First start checklist
@@ -189,6 +229,7 @@ The modem keeps its own identity and settings (stored inside the modem). OpenWrt
 
 | Document | For |
 |---|---|
+| [docs/STEP_BY_STEP.md](docs/STEP_BY_STEP.md) | Step-by-step guide for non-programmers |
 | [STATUS.md](STATUS.md) | Progress dashboard and the full pre-install checklist |
 | [docs/OVERVIEW.md](docs/OVERVIEW.md) | The project story in plain English, then the technical summary |
 | [docs/SAFETY.md](docs/SAFETY.md) | Safety rules and restore procedures |
