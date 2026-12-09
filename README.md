@@ -8,7 +8,7 @@
 ![Status](https://img.shields.io/badge/status-testing-orange.svg)
 ![OpenWrt](https://img.shields.io/badge/OpenWrt-snapshot%20·%20Linux%206.18-00B5E2.svg)
 ![Target](https://img.shields.io/badge/target-qualcommax%2Fipq50xx-555.svg)
-![5G speed](https://img.shields.io/badge/5G%20on%20a%20phone-up%20to%20585%20Mbit%2Fs-2ea44f.svg)
+![5G speed](https://img.shields.io/badge/tested%205G%20on%20a%20phone-up%20to%20585%20Mbit%2Fs*-2ea44f.svg)
 
 **[👉 Step-by-step guide (no coding)](docs/STEP_BY_STEP.md)**
 
@@ -51,7 +51,7 @@ Measured on a real router with real phones and laptops. "Stock" means the origin
 
 | Feature | Status | Result |
 |---|---|---|
-| 5G internet (Quectel RM520N-GL) | ✅ Works | **469–585 Mbit/s** on a phone over Wi-Fi (stock: 425 in the same spot) |
+| 5G internet (Quectel RM520N-GL) | ✅ Works | **469–585 Mbit/s** on a phone over Wi-Fi (stock: 425 in the same spot)\* |
 | IPv6 | ✅ Works | Every home device gets a real public IPv6 address (stock: not possible) |
 | Wi-Fi 5 GHz | ✅ Works | Wi-Fi 6, 160 MHz, channel 128 (DFS). Available 1–2 minutes after start (radar check, required by law) |
 | Wi-Fi 2.4 GHz | ⚠️ Works, slower | ~44 Mbit/s close to the router in a crowded area; being investigated. Use 5 GHz for speed |
@@ -70,6 +70,11 @@ Measured on a real router with real phones and laptops. "Stock" means the origin
 | CPU above 1296 MHz | ❌ No | 1392 MHz froze the chip in 3 of 3 tries; 1296 MHz is the safe limit |
 | Updating from OpenWrt's own "Flash firmware" page | 🔶 Not yet rehearsed | Updates use the project's guarded method until this is tested |
 | Suncomm firmware updates while OpenWrt is installed | ❌ Don't | A Suncomm update overwrites the OpenWrt slot (see below) |
+
+> \* **About the speed figures:** measured on one router, with one SIM and provider, at one home in Malaysia, in December 2026.
+> Your speed depends mostly on your provider and plan, the 5G signal where you live, the time of day (how busy the cell is),
+> and your phone or laptop. It can be higher or lower. The fair comparison is **OpenWrt vs Suncomm on your own router,
+> same place and time**: in our tests OpenWrt was faster because the router was no longer the bottleneck.
 
 <details>
 <summary><b>Long-term checks that passed</b></summary>
@@ -90,7 +95,7 @@ Should you replace Suncomm's firmware with OpenWrt? An honest list.
 
 | | Benefit | Details |
 |---|---|---|
-| 🚀 | **Faster 5G on your devices** | 469–585 Mbit/s on a phone vs 425 with Suncomm, same place and SIM |
+| 🚀 | **Faster 5G on your devices** | 469–585 Mbit/s on a phone vs 425 with Suncomm, same place and SIM\* |
 | 🌐 | **Real IPv6 for every device** | Not possible with Suncomm's firmware |
 | 🔒 | **Current security fixes** | Linux 6.18 and today's OpenWrt instead of a 2016 kernel and OpenWrt 15.05 |
 | 🧩 | **~10,000 free apps** | Install and remove them in the web page (*System → Software*) |

@@ -233,3 +233,4 @@ The owner: "test everything, install everything, comprehensive report, fix or fi
 - 2026-12-09 tick — queue complete (Q9 done). No Docker jobs; waiting for the owner; nothing started.
 - 2026-12-10 tick — queue complete (Q9 done). No Docker jobs; waiting for the owner; nothing started.
 - 2026-12-10 tick — queue complete (Q9 done). No Docker jobs; waiting for the owner; nothing started.
+- 2026-12-10 tick — queue complete (Q9 done). No Docker jobs; public project online, guide v2 committed (public copy waits for owner push); driver feed re-enable waits for owner yes; nothing started.
