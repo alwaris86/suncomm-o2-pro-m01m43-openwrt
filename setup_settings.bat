@@ -13,6 +13,6 @@ python -m pip install --user -q "paramiko<4"
 python suncomm_config.py
 echo.
 echo Testing connection to the router...
-python suncomm_run.py "cat /proc/device-tree/model; echo; uptime"
+python suncomm_run.py "echo Device name: $(cat /proc/sys/kernel/hostname); echo Board: $(cat /proc/device-tree/model); uptime"
 echo.
 pause

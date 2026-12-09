@@ -40,7 +40,7 @@ This project makes a **modern OpenWrt** run on the same router:
 
 | | |
 |---|---|
-| ✅ | You own a **Suncomm O2 Pro, model M01M43** (Qualcomm IPQ5018 + Quectel RM520N-GL 5G modem). |
+| ✅ | You own a **Suncomm O2 Pro, model code M01M43** (Qualcomm IPQ5018 + Quectel RM520N-GL 5G modem). The code is not on the label; the [check in the guide](docs/STEP_BY_STEP.md#part-3--check-the-router-5-minutes) reads it from the router. |
 | ✅ | You are comfortable following step-by-step instructions, and you can wait for the first release. |
 | ❌ | **Any other model**, even one that looks the same. A wrong firmware can make a router unusable. |
 | ❌ | You need a router that must never be down for an hour (installing takes ~15 minutes plus checks). |

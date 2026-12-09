@@ -20,7 +20,7 @@ and what to do if you see something else. Take your time; nothing here is a race
 
 | | Item | Notes |
 |---|---|---|
-| 📡 | **Suncomm O2 Pro, model M01M43** | Look at the label under the router. Any other model: **stop here**. |
+| 📡 | **Suncomm O2 Pro, model code M01M43** | The code is not on the label. Part 3 below reads it from the router for you ("Device name: M01M43"). Any other code: **stop there**. |
 | 💻 | **A PC or laptop with Wi-Fi** | Windows 10/11 is the tested system. Mac/Linux: see the box in Part 1. |
 | 🔑 | **The router's admin password** | The password you use on the Suncomm web page (`http://192.168.100.1`). |
 | 💾 | **A USB stick (1 GB or more)** and a cloud folder (Google Drive, OneDrive…) | For the two copies of your backup. |
@@ -75,11 +75,14 @@ You do **not** need: a soldering iron, cables, a serial adapter, Linux, or any p
 3. The tool then tests the connection. **Success looks like this:**
    ```
    Testing connection to the router...
-   ... IPQ5018/AP-MP03.5-C1 ...
+   Device name: M01M43
+   Board: Qualcomm Technologies, Inc. IPQ5018/AP-MP03.5-C1
     12:00:00 up 3 days, ...
    ```
-   - You see `IPQ5018/AP-MP03.5-C1` → ✅ correct router, go on.
-   - Anything else, or an error → stop and look at [If something goes wrong](#if-something-goes-wrong).
+   - You see **`M01M43`** and **`IPQ5018/AP-MP03.5-C1`** → ✅ correct router, go on.
+   - A different device name or board, or an error → **stop** and look at [If something goes wrong](#if-something-goes-wrong).
+   - Also in the Suncomm web page: the firmware files for this router are named `M01M43-<version>…`, so the version or
+     upgrade page shows that code too.
 4. Press any key to close the window.
 
 The password is saved only on your PC, in `suncomm_settings.json` in this folder. Never share that file.
@@ -168,6 +171,18 @@ Your Suncomm firmware stays untouched in the other slot during all of this.
 > **Never install a Suncomm firmware update while OpenWrt is installed.** Suncomm puts its update into the spare slot,
 > which is where OpenWrt lives, and OpenWrt would be erased. Ask in the project's issues first.
 
+### Updating the Suncomm firmware (when Suncomm releases a new version)
+
+Updating Suncomm is allowed, but **OpenWrt is removed by it**, and putting OpenWrt back afterwards needs a newer installer.
+
+| Step | What | Why |
+|---|---|---|
+| 1 | **Read the project's issues/releases first** | Someone should check the new Suncomm version: a new version could change the boot loader or close the access the installer uses |
+| 2 | Make a fresh **backup** (Part 4) after switching to Suncomm | Keeps a copy of the new state too |
+| 3 | Remove OpenWrt's start-up setting (the installer's **Uninstall** option, first release) | So the router starts the new Suncomm cleanly |
+| 4 | Update Suncomm in its own web page | The new Suncomm goes into OpenWrt's old slot; the old Suncomm stays as a spare |
+| 5 | Install OpenWrt again **into the other slot** | Supported by a later installer version (needs testing first); until then, stay on Suncomm |
+
 ---
 
 ## If something goes wrong
@@ -178,7 +193,7 @@ Your Suncomm firmware stays untouched in the other slot during all of this.
 | `Authentication failed` | Wrong password | Run `setup_settings.bat` again and retype it |
 | `timed out` / `No route to host` | The PC is not on the router's Wi-Fi | Connect to the router's Wi-Fi (Part 2) |
 | `Incompatible ssh peer` / host key error | A too-new SSH library | In the black window: `python -m pip install --user "paramiko<4"` |
-| The model is not `IPQ5018/AP-MP03.5-C1` | Not the right router | **Stop.** This project is not for it |
+| The device name is not `M01M43` or the board is not `IPQ5018/AP-MP03.5-C1` | Not the right router | **Stop.** This project is not for it |
 | The backup stops halfway | Wi-Fi dropped or the PC slept | Run it again; it starts a fresh folder |
 | No internet after installing | The 5G link takes ~1 minute; APN may be wrong | Wait 2 minutes; check the APN (Part 6 step 7) |
 | Anything else | | [Open an issue](https://github.com/alwaris86/suncomm-o2-pro-m01m43-openwrt/issues/new/choose). Don't include your IMEI, SIM number, passwords or label photos |
