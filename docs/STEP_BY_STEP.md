@@ -114,18 +114,36 @@ The backup copies the router's two memory chips to your PC. It **only reads**; n
 ## Part 5 — Install OpenWrt (first release)
 
 > [!NOTE]
-> The installer is not published yet. Watch the project (**Watch → Custom → Releases**) to get an email when it is.
-> This is what it will do, so you know what to expect:
+> The installer is in this project (`install_openwrt.bat`); the OpenWrt files come with the first release candidate.
+> Watch the project (**Watch → Custom → Releases**) to get an email when it is out.
+
+1. From the release page, download **all three** files `…-factory.ubi`, `…-sysupgrade.bin` and `SHA256SUMS`
+   into a folder named **`firmware`** inside the project folder.
+2. Connect the PC to the router's Wi-Fi (Part 2). Keep the PC plugged in and awake.
+3. Double-click **`install_openwrt.bat`** and press **Enter** (= *1, check only*). It changes nothing and tells you if
+   everything is ready, or exactly why not.
+4. If it says *"CHECK ONLY: everything is ready"*, double-click it again, choose **2**, read what it will do, then type
+   **`INSTALL`** and press Enter.
 
 | Step | What happens | What you do |
 |---|---|---|
-| 1 | Checks the model, the Suncomm version (3.4.2) and that your backup exists | nothing |
-| 2 | Copies the OpenWrt file to the router and checks it is complete | nothing |
-| 3 | Writes OpenWrt into the **spare slot only**, reads it back and compares | wait ~5 min, **don't unplug** |
-| 4 | Writes the start-up setting ("start OpenWrt; after 3 failed starts, start Suncomm") | nothing |
-| 5 | Restarts the router | wait ~3 min |
+| 1 | Checks the download (SHA256SUMS), the model, the Suncomm version (3.4.2), the boot loader, the spare slot, and that **your backup exists and belongs to this router** | nothing |
+| 2 | Copies OpenWrt to the router and checks it is complete | nothing |
+| 3 | Writes OpenWrt into the **spare slot only**, reads it back and compares | wait ~3 min, **don't unplug** |
+| 4 | Writes the start-up setting ("start OpenWrt; after 3 failed starts, start Suncomm") and reads it back | nothing |
+| 5 | Restarts the router and waits until OpenWrt confirms a good start | wait ~3–5 min |
 
-Your Suncomm firmware stays untouched in the other slot during all of this.
+Your Suncomm firmware stays untouched in the other slot during all of this. If any check or read-back fails, the
+installer stops **before** the start-up setting is written, so the router simply keeps starting Suncomm.
+Each run leaves a log `install_log_<date>.txt` in the project folder (attach it if you open an issue).
+
+**Installing again and keeping your OpenWrt settings** (for example after going back to Suncomm): first save a settings
+backup in OpenWrt (*System → Backup / Flash Firmware → Generate archive*), then choose **4** and drag that file into the window.
+It is restored at the first start, the same way OpenWrt's own update keeps settings.
+
+> [!IMPORTANT]
+> The installer only accepts the setup it was tested on: Suncomm **3.4.2** running from its second slot, with the
+> original boot loader. Anything else, it refuses and changes nothing. Please open an issue with the log then.
 
 ---
 
@@ -169,6 +187,7 @@ Your Suncomm firmware stays untouched in the other slot during all of this.
 | Suncomm | OpenWrt | Comes with the first release (a "Start OpenWrt" button on the Suncomm page). |
 | OpenWrt won't start | Suncomm | Nothing to do: after 3 failed starts Suncomm starts by itself. |
 | Router seems stuck | Suncomm | Unplug the power, wait 10 s, plug in. Repeat 3 times, each within 5 minutes. |
+| OpenWrt or Suncomm | Suncomm, **for good** (as bought) | `install_openwrt.bat` → **3** (Uninstall) → type `UNINSTALL`. It switches to Suncomm if needed, then writes back the start-up settings from **your backup**. OpenWrt stays unused in the spare slot. |
 
 > [!WARNING]
 > **Never install a Suncomm firmware update while OpenWrt is installed.** Suncomm puts its update into the spare slot,
@@ -182,7 +201,7 @@ Updating Suncomm is allowed, but **OpenWrt is removed by it**, and putting OpenW
 |---|---|---|
 | 1 | **Read the project's issues/releases first** | Someone should check the new Suncomm version: a new version could change the boot loader or close the access the installer uses |
 | 2 | Make a fresh **backup** (Part 4) after switching to Suncomm | Keeps a copy of the new state too |
-| 3 | Remove OpenWrt's start-up setting (the installer's **Uninstall** option, first release) | So the router starts the new Suncomm cleanly |
+| 3 | Remove OpenWrt's start-up setting (`install_openwrt.bat` → **3**, Uninstall) | So the router starts the new Suncomm cleanly |
 | 4 | Update Suncomm in its own web page | The new Suncomm goes into OpenWrt's old slot; the old Suncomm stays as a spare |
 | 5 | Install OpenWrt again **into the other slot** | Supported by a later installer version (needs testing first); until then, stay on Suncomm |
 

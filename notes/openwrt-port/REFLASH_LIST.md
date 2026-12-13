@@ -42,6 +42,8 @@ Status: **LIVE-FIX** = already changed by hand on the running router (lost if th
 | B14 | 2026-12-13 12:51:29: router went silent over Tailscale = **power was switched off by accident** (black box log ends 12:51:29, all normal before; owner confirmed). Tailscale's "Online" flag stayed stale for 1.5 h. Back 14:25 on OpenWrt, boot confirmed (fb_count 0), finder update 59b8ba53 installed | — | — | CLOSED (not a fault) |
 | B15 | dnsmasq logs "possible DNS-rebind attack detected: dns.msftncsi.com" every minute: Microsoft's IPv6 check answers with a private address on purpose (fd3e:4f5a:5b81::1); rebind protection drops it, so Windows PCs may think IPv6 is missing | /etc/config/dhcp | hardware/90-system/files/nss/etc/uci-defaults/92-suncomm-ncsi (adds rebind_domain msftncsi.com) | FIXED 2026-12-13 14:37 (owner yes): applied live, AAAA answer passes, no more warnings; old dhcp config in /root/bak_freq/dhcp.before_ncsi |
 
+- **B16 (2026-12-14) Wi-Fi real client: PASS.** Owner measured 500 Mbit/s over 5 GHz (160 MHz Wi-Fi 6, link 1441 Mbit/s); stock gave 302–344. T17 closed.
+
 ## C. Wanted features (not built yet)
 
 - MESH button: hold ≥10 s = back to Suncomm (B6).

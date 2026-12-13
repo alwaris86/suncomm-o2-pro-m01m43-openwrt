@@ -14,6 +14,9 @@
 !/suncomm_openwrt_recon.py
 !/setup_settings.bat
 !/suncomm_openwrt_recon_run.bat
+!/suncomm_install_openwrt.py
+!/install_openwrt.bat
+!/installer/
 !/docs/
 !/hardware/
 !/LICENSE
