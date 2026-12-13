@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/*
+ * DRAFT 3 (2026-11-29, rebased on OpenWrt main / Linux 6.18; draft 2 for 25.12 kept as .draft2-25.12.dts) — Suncomm O2 Pro 5G CPE (stock board IPQ5018/AP-MP03.5-C1, U-Boot config@mp03.5-c1)
+ *
+ * Sources (all recorded in notes/findings.md):
+ *  - stock device tree (recon/.../device_tree.dts) and U-Boot's own DT (toolscan/uboot_dtb/dtb_11.dts)
+ *  - OpenWrt 25.12 references: Yuncore AX830 (same NOR+NAND layout, same config@mp03.5-c1, QCN6122),
+ *    GL.iNet GL-B3000 (QCN6122 user-PD WiFi), XUNISON D50 5G (modem on pcie1, perst 18 / wake 19)
+ *  - Linux binding Documentation/devicetree/bindings/net/dsa/realtek.yaml (rtl8365mb on MDIO)
+ * Split per hardware part on 2026-12-10: each #include "*.dtsi" below lives in hardware/<part>/dts/.
+ * Not tested on hardware. "VERIFY" = must be checked on the first UART RAM boot.
+ */
+
+/dts-v1/;
+
+#include "ipq5018.dtsi"
+#include "ipq5018-ess.dtsi"
+#include "ipq5018-qcn6122.dtsi"
+
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
+
+/ {
+	model = "Suncomm O2 Pro (M01M43)";
+	compatible = "suncomm,o2", "qcom,ipq5018";
+
+	/* Deliberately NO ethernet0 alias: stock U-Boot 2016.01 with an erased APPSBLENV (ours: all 0x00)
+	 * would inject its default ethaddr 00:11:22:33:44:55 via fdt_fixup_ethernet() into the aliased node,
+	 * beating the ledeinfo nvmem MAC (lesson from TP-Link EX511 v2 port, same U-Boot). */
+	aliases {
+		serial0 = &blsp1_uart1;
+		label-mac-device = &gmac1;
+		led-boot = &led_blue;
+		led-failsafe = &led_red;
+		led-running = &led_blue;
+		led-upgrade = &led_red;
+	};
+
+	chosen {
+		bootargs-append = " root=/dev/ubiblock0_1 swiotlb=1 coherent_pool=2M";
+		stdout-path = "serial0:115200n8";
+	};
+
+
+	/* Stock DT node "ws223" = Suncomm "encrypt" (anti-clone) chip on a bit-banged I2C (stock driver strings
+	 * "ws223-sda"/"ws223-scl", "encrypt ok"; dmesg 12.5 s "encrypt ok"). GPIO 25 = out low, 26 = out high (func 0).
+	 * Used ONLY by the stock Linux kernel: not referenced in U-Boot / NOR mtd0-14 nor any stock userland file.
+	 * Not needed by OpenWrt -> intentionally left out (pins unclaimed). */
+};
+
+
+#include "soc-clocks-crypto.dtsi"
+#include "uart-console.dtsi"
+#include "flash-nor.dtsi"
+#include "flash-nand.dtsi"
+#include "ethernet.dtsi"
+#include "modem-5g.dtsi"
+#include "wifi.dtsi"
+#include "leds-buttons.dtsi"

@@ -51,7 +51,7 @@ def pct_color(p):
 
 e_rows = rows.get('E', [])
 e_done = sum(r[2] for r in e_rows)
-patches = len(glob.glob('notes/openwrt-port/patches-*/*.patch'))
+patches = len([p for p in glob.glob('hardware/*/patches/**/*.patch', recursive=True) if '-TEST' not in p and 'planb' not in p and 'plan-b' not in p])
 badge('docs/status/badge-checklist.svg', 'pre-flash checklist', f'{done}/{total}', pct_color(done / total if total else 0))
 badge('docs/status/badge-ramtest.svg', 'RAM test (UART)', f'{e_done}/{len(e_rows)}', pct_color(e_done / len(e_rows) if e_rows else 0))
 badge('docs/status/badge-patches.svg', 'kernel patches', f'{patches} written', '#0366d6')
@@ -501,7 +501,7 @@ out = [
     '`notes/PREFLASH_CHECKLIST.md` (✅ = ticked; ⏳/🔧/👤/❌ = open).',
     '',
     '## Contents',
-    '- `notes/dts/` — device tree (`ipq5018-suncomm-o2.dts`) + 1G fallback',
+    '- `hardware/` — everything per hardware part: device-tree pieces, kernel patches, router files, package lists (see hardware/README.md)',
     '- `notes/openwrt-port/` — board files, patches (family-D switch 946/947→950/951, modem 952, WAN SerDes-1 953/954), final-image config',
     '- `notes/tools/` — build scripts (Docker), read-only router tools, disassembly helpers, UART-day guide',
     '- `notes/findings.md` — full research log; `notes/REPORT.md` — plain-English report',

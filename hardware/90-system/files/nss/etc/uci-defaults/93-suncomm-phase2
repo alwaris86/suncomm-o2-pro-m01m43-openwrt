@@ -1,0 +1,49 @@
+#!/bin/sh
+# POWERUSER_PLAN phase 2 (2026-12-12). Runs once on the first start; every block only adds what is missing.
+
+# modem monitor service (history, CA log, watchdog step 2, SMS forwarding off)
+[ -x /etc/init.d/suncomm-modemmon ] && /etc/init.d/suncomm-modemmon enable
+
+# B1: devices on the LAN cannot bypass the router's encrypted DNS with their own DNS-over-TLS/QUIC (port 853)
+uci -q get firewall.suncomm_block_dot >/dev/null || {
+	uci set firewall.suncomm_block_dot=rule
+	uci set firewall.suncomm_block_dot.name='Block-DoT-from-LAN'
+	uci set firewall.suncomm_block_dot.src='lan'
+	uci set firewall.suncomm_block_dot.dest='*'
+	uci set firewall.suncomm_block_dot.proto='tcp udp'
+	uci set firewall.suncomm_block_dot.dest_port='853'
+	uci set firewall.suncomm_block_dot.target='REJECT'
+	uci commit firewall
+}
+
+# B2: 464XLAT prepared but OFF (the carrier gives IPv4 today). Switch on in Network -> Interfaces -> xlat
+# (or uci set network.xlat.auto=1) only if the SIM ever gets IPv6 without IPv4.
+[ -x /lib/netifd/proto/464xlat.sh ] && ! uci -q get network.xlat >/dev/null && {
+	uci set network.xlat=interface
+	uci set network.xlat.proto='464xlat'
+	uci set network.xlat.tunlink='wwan'
+	uci set network.xlat.auto='0'
+	uci set network.xlat.zone='wan'
+	uci commit network
+}
+
+# D5: Dynamic DNS ready with placeholders, OFF. Carrier NAT makes an IPv4 name useless, so only the IPv6 (AAAA)
+# example stays. The user fills in Services -> Dynamic DNS (provider, domain, token) and ticks Enabled. No ports
+# are opened by this.
+if [ -f /etc/config/ddns ] && [ "$(uci -q get ddns.myddns_ipv6.domain)" != CHANGE_ME.duckdns.org ]; then
+	uci -q delete ddns.myddns_ipv4
+	uci -q get ddns.myddns_ipv6 >/dev/null || uci set ddns.myddns_ipv6=service
+	uci set ddns.myddns_ipv6.enabled='0'
+	uci set ddns.myddns_ipv6.use_ipv6='1'
+	uci set ddns.myddns_ipv6.service_name='duckdns.org'
+	uci set ddns.myddns_ipv6.domain='CHANGE_ME.duckdns.org'
+	uci set ddns.myddns_ipv6.lookup_host='CHANGE_ME.duckdns.org'
+	uci set ddns.myddns_ipv6.username='NA'
+	uci set ddns.myddns_ipv6.password='CHANGE_ME'
+	uci set ddns.myddns_ipv6.ip_source='network'
+	uci set ddns.myddns_ipv6.ip_network='wwan'
+	uci set ddns.myddns_ipv6.interface='wwan'
+	uci set ddns.myddns_ipv6.use_https='1'
+	uci commit ddns
+fi
+exit 0

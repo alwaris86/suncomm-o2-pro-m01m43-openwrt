@@ -62,11 +62,11 @@ This folder is the front door to the project's documentation. Every document has
 | [openwrt-port/RESTORE_STOCK.md](../notes/openwrt-port/RESTORE_STOCK.md) | The 4-level way back to stock (slot switch, NAND restore, signed image, NOR programmer). |
 | [openwrt-port/BOOTCONFIG_SWITCH.md](../notes/openwrt-port/BOOTCONFIG_SWITCH.md) | How to switch the boot slot (primaryboot byte 0x80), revert, and rehearse. |
 | [openwrt-port/final-image/README.md](../notes/openwrt-port/final-image/README.md) | The owner's chosen features for the flashed image (SQM, ModemManager, watchcat, adblock …), modem rules, IPv6, LEDs. |
-| [openwrt-port/final-image/uart_j45.md](../notes/openwrt-port/final-image/uart_j45.md) | How to find the J45 serial pins safely with a multimeter. |
+| [openwrt-port/final-image/uart_j45.md](../hardware/06-uart-console/uart_j45.md) | How to find the J45 serial pins safely with a multimeter. |
 | [tools/uart_day.md](../notes/tools/uart_day.md) | Step-by-step kit for the day the UART adapter is connected. |
 | [tools/hardware_to_buy.md](../notes/tools/hardware_to_buy.md) | Adapter and programmer advice (1.8 V NOR warning). |
 | [tools/README.md](../notes/tools/README.md) | Index of the scripts in `notes/tools/`. |
-| [dts/](../notes/dts/) | Device tree drafts: `ipq5018-suncomm-o2.dts` (draft 3, main), `.fallback-1g-sgmii.dts`, `.ramtest.dts` (all partitions read-only, heartbeat LED), `.draft2-25.12.dts` (old). |
+| [dts/](../hardware/) | Device tree drafts: `ipq5018-suncomm-o2.dts` (draft 3, main), `.fallback-1g-sgmii.dts`, `.ramtest.dts` (all partitions read-only, heartbeat LED), `.draft2-25.12.dts` (old). |
 | `versions.md`, `compatibility.md`, `resources.md`, `cell_lookup.md` | Version list, compatibility notes, resource limits, cell-tower lookup. |
 | `agent_report_20261129.md`, `agent2_report_20261129.md` | Raw reports of the helper agents of 2026-11-29 (merged into findings.md). |
 

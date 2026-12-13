@@ -1,0 +1,130 @@
+#!/bin/sh
+# rpcd plugin "suncomm-adblock" (owner 2026-12-13): simple on/off switches per blocking category on top of adblock 4.5.
+# Each category = one adblock feed, or one HaGeZi category (feed "hagezi" + list adb_hag_feed).
+# Switching on adds the feed and reloads adblock (downloads that list); switching off removes it and reloads.
+# Feeds that are not in the table below (chosen on the normal Services -> Adblock page) are kept as they are.
+
+. /usr/share/libubox/jshn.sh
+
+# id|type|key|label|what it blocks|approx. memory (PC measurement 2026-12-13: ~80 bytes per domain)
+CATS='ads|feed|adguard|Ads|adverts in websites and apps (AdGuard DNS filter)|large
+trackers|feed|adguard_tracking|Trackers|hidden tracking and analytics domains (AdGuard)|large
+phishing|feed|certpl|Phishing|fake bank and login pages (CERT Polska)|large
+malware|hag|threat-intelligence.mini|Malware and scams|virus, malware and scam sites (HaGeZi threat intelligence mini)|about 10 MB
+fake|hag|fake|Fake shops|fake online shops and scam sites (HaGeZi)|small
+gambling|hag|gambling.mini|Gambling|betting and casino sites (HaGeZi gambling mini)|about 5 MB
+adult|hag|nsfw|Adult|adult sites (HaGeZi NSFW)|about 8.5 MB
+social|hag|social|Social media|Facebook, Instagram, TikTok and others (HaGeZi)|under 1 MB
+smarttv|feed|smarttv_tracking|Smart TV tracking|smart TV tracking and telemetry|small
+mining|feed|bitcoin|Crypto mining|in-browser crypto mining scripts|small'
+
+APPLY_LOG=/tmp/suncomm-adblock.log
+
+reply_error() {
+	json_init
+	json_add_string error "$1"
+	json_dump
+	exit 0
+}
+
+in_list() {   # $1 = word, $2 = space list
+	case " $2 " in *" $1 "*) return 0 ;; esac
+	return 1
+}
+
+mem_avail_kb() {
+	awk '/^MemAvailable:/{print $2}' /proc/meminfo
+}
+
+case "$1" in
+list)
+	echo '{ "get": { }, "set": { "cats": "str" } }'
+	;;
+call)
+	case "$2" in
+	get)
+		FEEDS=$(uci -q get adblock.global.adb_feed)
+		HAG=$(uci -q get adblock.global.adb_hag_feed)
+		json_init
+		json_add_string enabled "$(uci -q get adblock.global.adb_enabled)"
+		json_add_array cats
+		while IFS='|' read -r id type key label descr size; do   # here-document, not a pipe: json_* must run in this shell
+			on=0
+			if [ "$type" = feed ]; then in_list "$key" "$FEEDS" && on=1
+			else in_list hagezi "$FEEDS" && in_list "$key" "$HAG" && on=1; fi
+			json_add_object
+			json_add_string id "$id"
+			json_add_string label "$label"
+			json_add_string descr "$descr"
+			json_add_string size "$size"
+			json_add_boolean on "$on"
+			json_close_object
+		done <<-EOF
+		$CATS
+		EOF
+		json_close_array
+		json_add_string status "$(/etc/init.d/adblock status 2>&1 | grep -E 'adblock_status|blocked_domains|active_feeds|dns_backend|last_run' | sed 's/^ *+ *//')"
+		json_add_int mem_avail_kb "$(mem_avail_kb)"
+		pgrep -f /usr/bin/adblock.sh >/dev/null && json_add_boolean busy 1 || json_add_boolean busy 0
+		json_add_string log "$(tail -n 5 $APPLY_LOG 2>/dev/null)"
+		json_dump
+		;;
+	set)
+		read -r input
+		json_load "$input"
+		json_get_var cats cats
+		case "$cats" in *[!a-z,]*) reply_error "bad category list" ;; esac
+		pgrep -f /usr/bin/adblock.sh >/dev/null && reply_error "adblock is still busy with the last change; try again in a minute"
+		uci -q get adblock.global >/dev/null || reply_error "adblock settings not found"
+		sel=" $(echo "$cats" | tr ',' ' ') "
+		# known ids only
+		for c in $sel; do echo "$CATS" | cut -d'|' -f1 | grep -qx "$c" || reply_error "unknown category $c"; done
+
+		OLD_FEEDS=$(uci -q get adblock.global.adb_feed)
+		OLD_HAG=$(uci -q get adblock.global.adb_hag_feed)
+		MANAGED_FEEDS=$(echo "$CATS" | awk -F'|' '$2=="feed"{print $3}' | tr '\n' ' ')
+		MANAGED_HAG=$(echo "$CATS" | awk -F'|' '$2=="hag"{print $3}' | tr '\n' ' ')
+		NEW_FEEDS=""; NEW_HAG=""
+		for f in $OLD_FEEDS; do   # keep feeds the user chose elsewhere
+			in_list "$f" "$MANAGED_FEEDS" || [ "$f" = hagezi ] || NEW_FEEDS="$NEW_FEEDS $f"
+		done
+		for h in $OLD_HAG; do in_list "$h" "$MANAGED_HAG" || NEW_HAG="$NEW_HAG $h"; done
+		echo "$CATS" | while IFS='|' read -r id type key rest; do
+			in_list "$id" "$sel" && echo "$type $key"
+		done > /tmp/suncomm-adblock.sel
+		while read -r type key; do
+			if [ "$type" = feed ]; then NEW_FEEDS="$NEW_FEEDS $key"; else NEW_HAG="$NEW_HAG $key"; fi
+		done < /tmp/suncomm-adblock.sel
+		rm -f /tmp/suncomm-adblock.sel
+		[ -n "$NEW_HAG" ] && NEW_FEEDS="$NEW_FEEDS hagezi"
+
+		# more lists need memory: refuse to ADD lists when the router is already short of memory
+		added=0
+		for f in $NEW_FEEDS; do in_list "$f" "$OLD_FEEDS" || added=1; done
+		for h in $NEW_HAG; do in_list "$h" "$OLD_HAG" || added=1; done
+		[ "$added" = 1 ] && [ "$(mem_avail_kb)" -lt 40000 ] && reply_error "only $(( $(mem_avail_kb) / 1024 )) MB memory free: switch something off first"
+
+		uci -q delete adblock.global.adb_feed
+		uci -q delete adblock.global.adb_hag_feed
+		for f in $NEW_FEEDS; do uci add_list adblock.global.adb_feed="$f"; done
+		for h in $NEW_HAG; do uci add_list adblock.global.adb_hag_feed="$h"; done
+		if [ -n "$NEW_FEEDS" ]; then
+			uci set adblock.global.adb_enabled=1
+			action=restart
+		else
+			uci set adblock.global.adb_enabled=0
+			action=stop
+		fi
+		uci commit adblock
+		echo "$(date '+%F %T') feeds:${NEW_FEEDS:- none} | hagezi:${NEW_HAG:- none} -> adblock $action" >> $APPLY_LOG
+		logger -t suncomm-adblock "categories '$cats': feeds${NEW_FEEDS:- none}, hagezi${NEW_HAG:- none}, adblock $action"
+		( /etc/init.d/adblock $action >/dev/null 2>&1
+		  echo "$(date '+%F %T') done: $(/etc/init.d/adblock status 2>&1 | grep -E 'blocked_domains' | sed 's/^ *+ *//')" >> $APPLY_LOG
+		) </dev/null >/dev/null 2>&1 &
+		json_init
+		json_add_string result "applying: adblock $action (takes about a minute)"
+		json_dump
+		;;
+	esac
+	;;
+esac

@@ -1,0 +1,7 @@
+#!/bin/sh
+# Hardware page: enable its service; start from the current Wi-Fi widths so the page shows what is set.
+/etc/init.d/suncomm-hw enable
+w=$(uci -q get wireless.radio0.htmode); [ -n "$w" ] && uci -q set suncomm-hw.main.wifi24_width="$w"
+w=$(uci -q get wireless.radio1.htmode); [ -n "$w" ] && uci -q set suncomm-hw.main.wifi5_width="$w"
+uci -q commit suncomm-hw
+exit 0

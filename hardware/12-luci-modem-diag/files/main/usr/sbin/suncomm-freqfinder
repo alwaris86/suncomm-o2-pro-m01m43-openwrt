@@ -1,0 +1,160 @@
+#!/bin/sh
+# suncomm-freqfinder (owner 2026-12-13: "auto tower finder ... optional: normal, or auto find the best and lock")
+# Tries every 5G frequency seen at this place as the MAIN carrier (frequency lock, other bands kept for carrier
+# aggregation), measures signal + a short speed test, then keeps the fastest as "Prefer" (soft) or "Lock".
+#   suncomm-freqfinder run      run now (also started by suncomm-modemmon at the chosen hour when mode = auto)
+#   suncomm-freqfinder sched    started by suncomm-modemmon: like run, but skipped while the internet is busy
+# All modem writes go through the rpcd plugin (ubus modem-diag freq_set / freq_clear), so its 3-minute safety net
+# (put back the setting from before the run if there is no internet) covers the result too.
+# Status: /tmp/modemmon/finder.txt (the page polls it); last result kept in /etc/suncomm/finder.last.
+OUT=/tmp/modemmon/finder.txt
+LAST=/etc/suncomm/finder.last
+SEEN=/etc/suncomm/freqs.seen
+mkdir -p /tmp/modemmon /etc/suncomm
+exec 8>/var/lock/suncomm-freqfinder.lock
+flock -n 8 || { echo "the finder is already running"; exit 1; }
+
+cfg() { uci -q get "suncomm_monitor.finder.$1" || printf '%s' "$2"; }
+say() { echo "$*" >> "$OUT"; }
+fail() { say "state=done"; say "result=$*"; logger -t suncomm-freqfinder "$*"; cp "$OUT" "$LAST"; exit 0; }
+fget() { ubus -t 60 call modem-diag freq_get 2>/dev/null; }
+jf() { jsonfilter -e "@.$1" 2>/dev/null; }
+net_ok() { ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1; }
+# NR-ARFCN -> band (same table as the Cell lock page) and default sub-carrier spacing
+band_of() { awk -v a="$1" 'BEGIN { f = a < 600000 ? a * 0.005 : 3000 + (a - 600000) * 0.015
+	if (f >= 758 && f <= 803) b = "n28"; else if (f >= 3300 && f <= 3800) b = "n78"; else if (f > 3800 && f <= 4200) b = "n77"
+	else if (f >= 4400 && f <= 5000) b = "n79"; else if (f >= 2496 && f <= 2690) b = "n41"; else if (f >= 2110 && f <= 2170) b = "n1"
+	else if (f >= 1805 && f <= 1880) b = "n3"; else if (f >= 925 && f <= 960) b = "n8"; else b = "n?"; print b }'; }
+scs_of() { awk -v a="$1" 'BEGIN { f = a < 600000 ? a * 0.005 : 3000 + (a - 600000) * 0.015; print (f >= 2496 ? 30 : 15) }'; }
+
+echo "started=$(date +%s)" > "$OUT"; say "state=running"
+
+# 1. not while another change is being checked, a speed test runs, or (scheduled run) someone uses the internet
+ls /tmp/modem-diag/*.guard >/dev/null 2>&1 && fail "skipped: another modem change is still being checked (3 min)"
+grep -q '^state=running' /tmp/modemmon/speedtest.txt 2>/dev/null && fail "skipped: a speed test is running"
+if [ "$1" = sched ]; then
+	dev=$(ip route show default 2>/dev/null | sed -n 's/.* dev \([^ ]*\).*/\1/p' | head -n 1)
+	if [ -n "$dev" ] && [ -r "/sys/class/net/$dev/statistics/rx_bytes" ]; then
+		a=$(cat "/sys/class/net/$dev/statistics/rx_bytes"); sleep 10; b=$(cat "/sys/class/net/$dev/statistics/rx_bytes")
+		[ $(( (b - a) / 10 )) -gt 500000 ] && fail "skipped: the internet is busy (more than 4 Mbit/s in use)"
+	fi
+fi
+
+# 2. where we are now
+j=$(fget) || fail "error: modem not answering"
+orig_lock=$(echo "$j" | jf lock); orig_pref=$(echo "$j" | jf pref)
+cell=$(echo "$j" | jf servingcell)
+case "$cell" in *NR5G-SA*) ;; *) fail "skipped: the auto finder works on 5G SA only (now: $(echo "$cell" | cut -d, -f3 | tr -d '"'))" ;; esac
+say "before=lock $orig_lock / prefer $orig_pref"
+
+# 3. every frequency seen here: carrier log + now + earlier runs + the current lists
+{
+	tr '|' '\n' < /tmp/modemmon/ca.log 2>/dev/null | sed -n 's/.*[PS]CC n[0-9]* \([0-9]*\).*/\1/p'
+	echo "$j" | jf ca | tr '|' '\n' | sed -n 's/.*[PS]CC n[0-9]* \([0-9]*\).*/\1/p'
+	cat "$SEEN" 2>/dev/null
+	for v in "$orig_lock" "$orig_pref"; do echo "${v#*,}" | tr ':' '\n' | awk 'NR % 2 == 1 && /^[0-9]+$/'; done
+} | grep -E '^[0-9]{5,7}$' | sort -un > /tmp/modemmon/finder.freqs
+[ -s /tmp/modemmon/finder.freqs ] || fail "error: no 5G frequencies known yet (the carrier log is empty)"
+cmp -s /tmp/modemmon/finder.freqs "$SEEN" 2>/dev/null || cp /tmp/modemmon/finder.freqs "$SEEN"
+say "known=$(while read -r a; do printf '%s %s, ' "$(band_of "$a")" "$a"; done < /tmp/modemmon/finder.freqs | sed 's/, $//')"
+
+restore() {
+	ubus -t 60 call modem-diag freq_clear '{"kind":"lock"}' >/dev/null 2>&1
+	ubus -t 60 call modem-diag freq_clear '{"kind":"pref"}' >/dev/null 2>&1
+	[ "${orig_lock:-0}" != 0 ] && ubus -t 60 call modem-diag freq_set "{\"kind\":\"lock\",\"list\":\"$(echo "${orig_lock#*,}" | sed 's/\([0-9]*\):\([0-9]*\):*/\1:\2,/g; s/,$//')\"}" >/dev/null 2>&1
+	[ "${orig_pref:-0}" != 0 ] && ubus -t 60 call modem-diag freq_set "{\"kind\":\"pref\",\"list\":\"$(echo "${orig_pref#*,}" | sed 's/\([0-9]*\):\([0-9]*\):*/\1:\2,/g; s/,$//')\"}" >/dev/null 2>&1
+}
+trap 'restore; say "state=done"; say "result=stopped, previous setting put back"; exit 0' INT TERM
+
+# list of "arfcn:scs" for candidate $1 = $1 + every known frequency of another band (keeps carrier aggregation)
+set_for() {
+	cb=$(band_of "$1"); printf '%s:%s' "$1" "$(scs_of "$1")"
+	while read -r a; do [ "$(band_of "$a")" != "$cb" ] && printf ',%s:%s' "$a" "$(scs_of "$a")"; done < /tmp/modemmon/finder.freqs
+}
+
+# speed test now: prints "score|rsrp X dBm, sinr Y dB, down D, up U Mbit/s, ping P ms"; score = down + up (Mbit/s)
+measure() {
+	sleep 5
+	cell=$(fget | jf servingcell); rsrp=$(echo "$cell" | cut -d, -f13); sinr=$(echo "$cell" | cut -d, -f15)
+	set -- $(curl -s -o /dev/null --max-time 8 -w '%{http_code} %{speed_download}' "https://speed.cloudflare.com/__down?bytes=$((down_mb * 1000000))" 2>/dev/null)
+	dl=0; [ "$1" = 200 ] && dl=${2%.*}
+	ul=$(head -c $((up_mb * 1000000)) /dev/zero | curl -s -o /dev/null --max-time 8 -w '%{speed_upload}' --data-binary @- 'https://speed.cloudflare.com/__up' 2>/dev/null)
+	ul=${ul%.*}; ul=${ul:-0}
+	ping=$(ping -c 3 -W 2 1.1.1.1 2>/dev/null | sed -n 's/.*= [0-9.]*\/\([0-9.]*\)\/.*/\1/p')
+	d=$(awk -v b="$dl" 'BEGIN { printf "%.1f", b * 8 / 1000000 }'); u=$(awk -v b="$ul" 'BEGIN { printf "%.1f", b * 8 / 1000000 }')
+	echo "$(awk -v a="$d" -v b="$u" 'BEGIN { printf "%d", a + b }')|rsrp $rsrp dBm, sinr $sinr dB, down $d, up $u Mbit/s, ping ${ping:--} ms"
+}
+wait_net() { t=0; while [ $t -lt 60 ]; do sleep 10; t=$((t + 10)); net_ok && return 0; done; return 1; }
+
+down_mb=$(cfg down_mb 25); up_mb=$(cfg up_mb 5)
+total=$(wc -l < /tmp/modemmon/finder.freqs)
+
+# 4a. baseline: no list at all, the modem's own choice
+say "try0=no lock (modem's own choice)"
+ubus -t 60 call modem-diag freq_clear '{"kind":"lock"}' >/dev/null 2>&1
+ubus -t 60 call modem-diag freq_clear '{"kind":"pref"}' >/dev/null 2>&1
+best=""; bestscore=-1
+if wait_net; then
+	m=$(measure); on=$(echo "$cell" | cut -d, -f10)
+	say "res0=no lock (main $(band_of "$on") $on)|ok|${m#*|}|${m%%|*}"
+	best=all; bestscore=${m%%|*}; base=$bestscore
+else
+	say "res0=no lock|no internet|"
+fi
+
+# 4b. each frequency as the main carrier (at most 6); a frequency whose list would hold every known frequency
+#     forces nothing (same as the baseline), so it is skipped
+n=0
+for c in $(head -n 6 /tmp/modemmon/finder.freqs); do
+	list=$(set_for "$c")
+	[ "$(echo "$list" | tr ',' '\n' | wc -l)" -ge "$total" ] && [ "$total" -gt 1 ] && continue
+	n=$((n + 1))
+	say "try$n=$(band_of "$c") $c"
+	r=$(ubus -t 60 call modem-diag freq_set "{\"kind\":\"lock\",\"list\":\"$list\"}" 2>/dev/null | jf error)
+	[ -n "$r" ] && { say "res$n=$(band_of "$c") $c|error|$r"; continue; }
+	# wait up to 60 s for the modem to move there and the internet to work
+	t=0; on=""
+	while [ $t -lt 60 ]; do
+		sleep 10; t=$((t + 10))
+		on=$(fget | jf servingcell | cut -d, -f10)
+		[ "$on" = "$c" ] && net_ok && break
+	done
+	if [ "$on" != "$c" ] || ! net_ok; then
+		say "res$n=$(band_of "$c") $c|not reached|main stayed on ${on:-?}"; continue
+	fi
+	m=$(measure)
+	say "res$n=$(band_of "$c") $c|ok|${m#*|}|${m%%|*}"
+	[ "${m%%|*}" -gt "$bestscore" ] && { bestscore=${m%%|*}; best=$c; }
+done
+
+# 5. keep the best, or put back what was there before
+# a list is kept only when it beats the modem's own choice by 10 % or more (a single speed test varies)
+if [ -n "${base:-}" ] && [ "$best" != all ] && [ $((bestscore * 10)) -lt $((base * 11)) ]; then
+	say "note=best list ($bestscore) less than 10 % above no lock ($base): no list kept"
+	best=all; bestscore=$base
+fi
+if [ -z "$best" ] || [ "$bestscore" -le 0 ]; then
+	restore; fail "no frequency gave internet in the test: previous setting put back"
+fi
+how=$(cfg result prefer)
+if [ "$best" = all ]; then
+	# the modem's own choice was fastest: no list
+	ubus -t 60 call modem-diag freq_clear '{"kind":"lock"}' >/dev/null 2>&1
+	r=$(ubus -t 60 call modem-diag freq_clear '{"kind":"pref"}' | jf error)
+	text="the modem's own choice was fastest ($bestscore Mbit/s down+up): no frequency list kept"
+elif [ "$how" = lock ]; then
+	r=$(ubus -t 60 call modem-diag freq_set "{\"kind\":\"lock\",\"list\":\"$(set_for "$best")\"}" | jf error)
+	text="best main frequency $(band_of "$best") $best ($bestscore Mbit/s down+up), kept as Lock"
+else
+	ubus -t 60 call modem-diag freq_clear '{"kind":"lock"}' >/dev/null 2>&1
+	r=$(ubus -t 60 call modem-diag freq_set "{\"kind\":\"pref\",\"list\":\"$(set_for "$best")\"}" | jf error)
+	text="best main frequency $(band_of "$best") $best ($bestscore Mbit/s down+up), kept as Prefer"
+fi
+[ -n "$r" ] && { restore; fail "error while keeping the result ($r): previous setting put back"; }
+trap - INT TERM
+[ "$best" = all ] && say "best=all" || say "best=$(band_of "$best") $best"
+say "state=done"
+say "result=$text"
+say "time=$(date +%s)"
+cp "$OUT" "$LAST"
+logger -t suncomm-freqfinder "$text"

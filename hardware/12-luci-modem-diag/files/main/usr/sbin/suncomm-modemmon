@@ -1,0 +1,267 @@
+#!/bin/sh
+# suncomm-modemmon: the "modem monitor" service (POWERUSER_PLAN ยง4, phase 2, 2026-12-12). One loop does:
+#   - every interval (60 s): modem temperature, serving cell (RSRP/SINR/band/PCI) and carrier aggregation, read over
+#     the free USB AT port under the same lock as the LuCI Modem pages; history for the Monitor page (/tmp, 24 h)
+#   - carrier-aggregation change log (/tmp, capped at 200 KB)
+#   - watchdog step 2: no internet for cfun_after minutes (watchcat already restarted the 5G link at 10 min)
+#     -> modem restart AT+CFUN=1,1, at most once per 30 min, never while a cell-lock/mode/APN safety net runs.
+#     Step 3 (router reboot after 6 h offline) stays with watchcat.
+#   - SMS forwarding (off by default, empty fields): new received SMS -> the owner's Telegram chat or ntfy topic;
+#     the SMS stays on the router; a failed send is retried next round.
+# Settings: /etc/config/suncomm_monitor (LuCI Modem -> Monitor). No push alerts (owner 2026-12-12).
+#   suncomm-modemmon            run the loop (procd service)
+#   suncomm-modemmon once       one round now (test)
+#   suncomm-modemmon test       send a test message to the configured SMS destination
+
+PORT=/dev/ttyUSB2
+LOCK=/var/lock/modem-diag.lock
+D=/tmp/modemmon
+HIST=$D/history.csv      # epoch,modem_temp,rsrp,sinr,rat,band,pci
+CALOG=$D/ca.log
+EVENTS=$D/events.log
+NOW=$D/now               # key=value, latest values
+SEEN=/etc/suncomm/sms.forwarded
+GUARDS=/tmp/modem-diag   # safety-net markers of the Modem pages (*.guard)
+
+mkdir -p "$D"
+
+cfg() { uci -q get "suncomm_monitor.$1" || printf '%s' "$2"; }
+
+log_event() {
+	echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$EVENTS"
+	[ "$(wc -c < "$EVENTS")" -gt 51200 ] && { tail -n 200 "$EVENTS" > "$EVENTS.tmp"; mv "$EVENTS.tmp" "$EVENTS"; }
+	logger -t suncomm-modemmon "$*"
+}
+
+at_send() {   # $1 = command, $2 = idle timeout ms
+	# hard cap (p12b): -t is an IDLE timeout, so a stream of unsolicited modem messages right after a start could keep
+	# microcom (and the AT lock) busy for a long time; never longer than the idle time + 4 s
+	printf '%s\r' "$1" | timeout $(( $2 / 1000 + 4 )) microcom -t "$2" -s 115200 "$PORT" 2>/dev/null | tr -d '\r'
+}
+
+lock_port() {   # up to 10 s; 0 = got it (fd 9)
+	[ -c "$PORT" ] || return 1
+	exec 9>"$LOCK"
+	n=0
+	until flock -n 9; do n=$((n + 1)); [ $n -ge 10 ] && { log_event "AT port busy 10 s (in use by $(cat /tmp/modem-diag.holder 2>/dev/null))"; return 1; }; sleep 1; done
+	echo "modemmon since $(date +%T)" > /tmp/modem-diag.holder
+	return 0
+}
+unlock_port() { flock -u 9 2>/dev/null; exec 9>&-; }
+
+# field $2 (1-based, comma separated) of line $1, quotes removed
+fld() { printf '%s\n' "$1" | cut -d, -f"$2" | tr -d '"' ; }
+
+parse_cell() {   # $1 = AT+QENG="servingcell" reply -> RAT BAND PCI RSRP SINR
+	RAT=; BAND=; PCI=; RSRP=; SINR=
+	l=$(printf '%s\n' "$1" | grep '^+QENG: "servingcell"' | head -n 1)
+	case "$l" in
+		*'"NR5G-SA"'*) RAT=SA;  PCI=$(fld "$l" 8);  BAND=n$(fld "$l" 11); RSRP=$(fld "$l" 13); SINR=$(fld "$l" 15) ;;
+		*'"LTE"'*)     RAT=LTE; PCI=$(fld "$l" 8);  BAND=B$(fld "$l" 10); RSRP=$(fld "$l" 14); SINR=$(fld "$l" 17) ;;
+	esac
+	# NSA: the 5G leg is on its own line
+	n=$(printf '%s\n' "$1" | grep '^+QENG: "NR5G-NSA"' | head -n 1)
+	[ -n "$n" ] && { RAT=NSA; PCI=$(fld "$n" 4); RSRP=$(fld "$n" 5); SINR=$(fld "$n" 6); BAND=n$(fld "$n" 9); }
+	for v in RSRP SINR PCI; do eval "case \"\$$v\" in ''|*[!0-9-]*|-) $v= ;; esac"; done
+}
+
+max_temp() {   # $1 = AT+QTEMP reply -> highest real sensor value (sensors that are absent report -273 or 0)
+	printf '%s\n' "$1" | sed -n 's/^+QTEMP: *"[^"]*","\(-\{0,1\}[0-9]*\)".*/\1/p' |
+		awk 'BEGIN { m = "" } $1 > 0 && $1 < 150 { if (m == "" || $1 > m) m = $1 } END { print m }'
+}
+
+ca_summary() {   # $1 = AT+QCAINFO reply -> "PCC n78 627360 | SCC n28 152670 ..."
+	printf '%s\n' "$1" | grep '^+QCAINFO:' | while read -r line; do
+		t=$(fld "${line#+QCAINFO: }" 1); f=$(fld "${line#+QCAINFO: }" 2)
+		b=$(printf '%s' "$line" | sed -n 's/.*BAND \([0-9]*\).*/\1/p')
+		case "$line" in *NR5G*) r=n ;; *) r=B ;; esac
+		printf '%s %s%s %s\n' "$t" "$r" "$b" "$f"
+	done | tr '\n' '|' | sed 's/|$//; s/|/ | /g'
+}
+
+net_ok() { ping -c 1 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 1 -W 3 8.8.8.8 >/dev/null 2>&1; }
+
+read_modem() {
+	lock_port || { echo "busy=1" > "$NOW.tmp"; mv "$NOW.tmp" "$NOW"; return 1; }
+	cell=$(at_send 'AT+QENG="servingcell"' 800)
+	ca=$(at_send 'AT+QCAINFO' 800)
+	temp=$(at_send 'AT+QTEMP' 800)
+	unlock_port
+	parse_cell "$cell"
+	TEMP=$(max_temp "$temp")
+	CA=$(ca_summary "$ca")
+	ts=$(date +%s)
+	echo "$ts,$TEMP,$RSRP,$SINR,$RAT,$BAND,$PCI" >> "$HIST"
+	[ "$(wc -l < "$HIST")" -gt 1440 ] && { tail -n 1440 "$HIST" > "$HIST.tmp"; mv "$HIST.tmp" "$HIST"; }
+	printf 'time=%s\ntemp=%s\nrsrp=%s\nsinr=%s\nrat=%s\nband=%s\npci=%s\nca=%s\n' "$ts" "$TEMP" "$RSRP" "$SINR" "$RAT" "$BAND" "$PCI" "$CA" > "$NOW.tmp"
+	mv "$NOW.tmp" "$NOW"
+	last=$(tail -n 1 "$CALOG" 2>/dev/null | cut -d' ' -f3-)
+	if [ -n "$CA" ] && [ "$CA" != "$last" ]; then
+		echo "$(date '+%Y-%m-%d %H:%M:%S') $CA" >> "$CALOG"
+		[ "$(wc -c < "$CALOG")" -gt 204800 ] && { tail -n 1000 "$CALOG" > "$CALOG.tmp"; mv "$CALOG.tmp" "$CALOG"; }
+	fi
+	return 0
+}
+
+# ---- watchdog step 2 -------------------------------------------------------------------------------------------
+OFF_SINCE=
+LAST_CFUN=0
+watchdog() {
+	[ "$(cfg main.watchdog 1)" = 1 ] || { OFF_SINCE=; return; }
+	up=$(cut -d. -f1 /proc/uptime)
+	[ "$up" -ge 600 ] || return                      # leave the first 10 min after start to ModemManager
+	if net_ok; then
+		[ -n "$OFF_SINCE" ] && log_event "internet back after $(( (up - OFF_SINCE) / 60 )) min"
+		OFF_SINCE=; return
+	fi
+	[ -n "$OFF_SINCE" ] || { OFF_SINCE=$up; log_event "no internet (watching)"; return; }
+	after=$(cfg main.cfun_after 15)
+	case "$after" in ''|*[!0-9]*) after=15 ;; esac
+	[ $(( up - OFF_SINCE )) -ge $(( after * 60 )) ] || return
+	[ $(( up - LAST_CFUN )) -ge 1800 ] || [ "$LAST_CFUN" = 0 ] || return
+	ls "$GUARDS"/*.guard >/dev/null 2>&1 && return   # a cell-lock / mode / APN change is being tested: its own undo first
+	lock_port || return
+	log_event "no internet for $(( (up - OFF_SINCE) / 60 )) min: modem restart (AT+CFUN=1,1)"
+	at_send 'AT+CFUN=1,1' 1000 >/dev/null
+	unlock_port
+	LAST_CFUN=$up
+}
+
+# ---- SMS forwarding ---------------------------------------------------------------------------------------------
+urlencode() { printf '%s' "$1" | hexdump -v -e '/1 "%02x"' | sed 's/../%&/g'; }   # every byte as %xx (BusyBox hexdump; no od in the image)
+
+send_msg() {   # $1 = text; 0 = sent
+	m=$(cfg sms.method off)
+	case "$m" in
+		telegram)
+			tok=$(cfg sms.tg_token); chat=$(cfg sms.tg_chat)
+			[ -n "$tok" ] && [ -n "$chat" ] || return 2
+			uclient-fetch -q -T 20 -O /dev/null --post-data "chat_id=$(urlencode "$chat")&text=$(urlencode "$1")" \
+				"https://api.telegram.org/bot$tok/sendMessage" >/dev/null 2>&1 ;;
+		ntfy)
+			url=$(cfg sms.ntfy_url https://ntfy.sh); topic=$(cfg sms.ntfy_topic)
+			[ -n "$topic" ] || return 2
+			uclient-fetch -q -T 20 -O /dev/null --post-data "$1" "${url%/}/$topic" >/dev/null 2>&1 ;;
+		*) return 2 ;;
+	esac
+}
+
+sms_forward() {
+	[ "$(cfg sms.method off)" != off ] || return
+	command -v mmcli >/dev/null || return
+	list=$(mmcli -m any --messaging-list-sms -J 2>/dev/null | jsonfilter -e '@["modem.messaging.sms"][*]') || return
+	mkdir -p "${SEEN%/*}"
+	if [ ! -f "$SEEN" ]; then   # first run after switching on: old messages are not sent
+		printf '%s\n' $list > "$SEEN"; log_event "SMS forwarding on ($(printf '%s\n' $list | grep -c .) old messages not sent)"; return
+	fi
+	for p in $list; do
+		grep -qxF "$p" "$SEEN" && continue
+		j=$(mmcli -s "$p" -J 2>/dev/null) || continue
+		[ "$(printf '%s' "$j" | jsonfilter -e '@.sms.properties["pdu-type"]')" = deliver ] || { echo "$p" >> "$SEEN"; continue; }
+		st=$(printf '%s' "$j" | jsonfilter -e '@.sms.properties.state')
+		[ "$st" = received ] || continue        # still arriving (multi-part): next round
+		num=$(printf '%s' "$j" | jsonfilter -e '@.sms.content.number')
+		txt=$(printf '%s' "$j" | jsonfilter -e '@.sms.content.text')
+		tim=$(printf '%s' "$j" | jsonfilter -e '@.sms.properties.timestamp')
+		if send_msg "SMS from $num ($tim):
+$txt"; then
+			echo "$p" >> "$SEEN"; log_event "SMS from $num forwarded"
+		else
+			log_event "SMS from $num: forwarding failed, retry next round"; break
+		fi
+	done
+	# forget paths ModemManager no longer has (the list is renumbered after a modem restart)
+	[ -n "$list" ] && { printf '%s\n' $list | grep -xFf - "$SEEN" > "$SEEN.tmp"; mv "$SEEN.tmp" "$SEEN"; }
+}
+
+# ---- Telegram commands (POWERUSER_PLAN ง8 F4, phase 3): read-only, only from the owner's own chat id, off by default.
+# /status /ip /signal /speedtest. No reboot, flash, AT or settings commands. No commands by SMS (sender can be spoofed).
+TGOFF=$D/tg.offset
+tg_reply() {
+	tok=$(cfg sms.tg_token); chat=$(cfg sms.tg_chat)
+	uclient-fetch -q -T 20 -O /dev/null --post-data "chat_id=$(urlencode "$chat")&text=$(urlencode "$1")" \
+		"https://api.telegram.org/bot$tok/sendMessage" >/dev/null 2>&1
+}
+tg_answer() {   # $1 = command text
+	case "${1%% *}" in
+		/status|/status@*)
+			n=$(cat "$NOW" 2>/dev/null)
+			tg_reply "Suncomm O2: up $(awk '{printf "%d h %d min", $1/3600, $1%3600/60}' /proc/uptime), load $(cut -d' ' -f1-3 /proc/loadavg)
+free RAM $(awk '/MemAvailable/ {printf "%d MB", $2/1024}' /proc/meminfo), modem $(printf '%s\n' "$n" | sed -n 's/^temp=//p') C
+$(printf '%s\n' "$n" | sed -n 's/^rat=//p') $(printf '%s\n' "$n" | sed -n 's/^band=//p') RSRP $(printf '%s\n' "$n" | sed -n 's/^rsrp=//p') SINR $(printf '%s\n' "$n" | sed -n 's/^sinr=//p')" ;;
+		/ip|/ip@*)
+			tg_reply "5G link: IPv4 $(ifstatus wwan 2>/dev/null | jsonfilter -e '@["ipv4-address"][0].address') (carrier NAT)
+IPv6 $(ifstatus wwan 2>/dev/null | jsonfilter -e '@["ipv6-address"][0].address')" ;;
+		/signal|/signal@*)
+			tg_reply "$(grep -E '^(rat|band|pci|rsrp|sinr|temp|ca)=' "$NOW" 2>/dev/null)" ;;
+		/speedtest|/speedtest@*)
+			up=$(cut -d. -f1 /proc/uptime); last=$(cat $D/tg.speed 2>/dev/null || echo -9999)
+			if [ $((up - last)) -lt 600 ]; then tg_reply "speed test: at most one per 10 minutes"
+			else echo "$up" > $D/tg.speed; tg_reply "speed test running (about 25 s, uses mobile data)..."
+				r=$(/usr/sbin/suncomm-speedtest 2>&1); tg_reply "$(printf '%s\n' "$r" | grep -E '^(down_mbit|up_mbit|ping_ms)=')"; fi ;;
+		*) tg_reply "commands: /status /ip /signal /speedtest" ;;
+	esac
+}
+tg_commands() {
+	[ "$(cfg sms.method off)" = telegram ] && [ "$(cfg sms.tg_commands 0)" = 1 ] || return
+	tok=$(cfg sms.tg_token); chat=$(cfg sms.tg_chat)
+	[ -n "$tok" ] && [ -n "$chat" ] || return
+	off=$(cat "$TGOFF" 2>/dev/null)
+	j=$(uclient-fetch -q -T 20 -O - "https://api.telegram.org/bot$tok/getUpdates?timeout=0${off:+&offset=$off}" 2>/dev/null) || return
+	ids=$(printf '%s' "$j" | jsonfilter -e '@.result[*].update_id' 2>/dev/null)
+	[ -n "$ids" ] || return
+	if [ -z "$off" ]; then   # first time: skip anything sent before the switch was turned on
+		echo $(( $(printf '%s\n' $ids | tail -n 1) + 1 )) > "$TGOFF"; return
+	fi
+	i=0
+	for id in $ids; do
+		from=$(printf '%s' "$j" | jsonfilter -e "@.result[$i].message.chat.id" 2>/dev/null)
+		txt=$(printf '%s' "$j" | jsonfilter -e "@.result[$i].message.text" 2>/dev/null)
+		echo $((id + 1)) > "$TGOFF"
+		if [ "$from" = "$chat" ]; then log_event "Telegram command ${txt%% *}"; tg_answer "$txt"
+		else log_event "Telegram message from another chat ignored"; fi
+		i=$((i + 1))
+	done
+}
+
+# optional auto frequency finder (owner 2026-12-13): mode auto -> once a day (or Sundays) at the chosen hour
+finder_tick() {
+	[ "$(uci -q get suncomm_monitor.finder.mode)" = auto ] && [ -x /usr/sbin/suncomm-freqfinder ] || return
+	h=$(uci -q get suncomm_monitor.finder.hour); case "$h" in ''|*[!0-9]*) h=4 ;; esac
+	[ "$(date +%H | sed 's/^0//')" = "$h" ] || return
+	[ "$(uci -q get suncomm_monitor.finder.every)" = weekly ] && [ "$(date +%w)" != 0 ] && return
+	day=$(date +%Y-%m-%d); [ "$(cat "$D/finder.day" 2>/dev/null)" = "$day" ] && return
+	echo "$day" > "$D/finder.day"
+	( exec 9>&-; /usr/sbin/suncomm-freqfinder sched ) </dev/null >/dev/null 2>&1 &
+}
+
+case "$1" in
+	test)
+		send_msg "Test from your Suncomm O2 router ($(date '+%Y-%m-%d %H:%M'))"; r=$?
+		[ $r = 0 ] && { echo "sent"; exit 0; }
+		[ $r = 2 ] && echo "SMS forwarding is off or its fields are empty" || echo "sending failed (check token/chat id/topic and internet)"
+		exit 1 ;;
+	once)
+		read_modem && cat "$NOW"; exit 0 ;;
+esac
+
+[ "$(cfg main.enabled 1)" = 1 ] || exit 0
+# p12c: right after a start, even OPENING the USB AT port can block for about a minute (the modem's USB side is still
+# coming up), and that blocked reader held the AT lock. Wait until the port answers a plain "AT" (probe without the
+# lock), then mark it ready; the Modem pages and the MESH button refuse politely until then (or until 5 min uptime).
+until [ "$(cut -d. -f1 /proc/uptime)" -ge 60 ]; do sleep 5; done
+n=0
+while [ $n -lt 40 ]; do
+	printf 'AT\r' | timeout 5 microcom -t 500 -s 115200 "$PORT" 2>/dev/null | tr -d '\r' | grep -qx OK && break
+	n=$((n + 1)); sleep 5
+done
+touch "$D/at.ready"; log_event "AT port ready after $(cut -d. -f1 /proc/uptime) s uptime"
+while :; do
+	read_modem
+	watchdog
+	sms_forward
+	tg_commands
+	finder_tick
+	i=$(cfg main.interval 60); case "$i" in ''|*[!0-9]*) i=60 ;; esac; [ "$i" -ge 30 ] || i=30
+	sleep "$i"
+done

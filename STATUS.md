@@ -21,7 +21,7 @@ Status
 
 ![status treemap](docs/status/treemap.svg)
 
-**Weighted progress — 99.32%** (189.2 of 190.5 weight). Each tile is one part; its size is its weight (how big/important it is), the green fill rises from the bottom with its progress, a red outline means blocked or failed. Tiers: Critical for install 100% · Core hardware 98% · Software & extras 100%. Rules: [docs/STATUS_MATRIX.md](docs/STATUS_MATRIX.md).
+**Weighted progress — 99.24%** (190.1 of 191.5 weight). Each tile is one part; its size is its weight (how big/important it is), the green fill rises from the bottom with its progress, a red outline means blocked or failed. Tiers: Critical for install 100% · Core hardware 98% · Software & extras 100%. Rules: [docs/STATUS_MATRIX.md](docs/STATUS_MATRIX.md).
 
 ### Status matrix (all parts by block)
 
@@ -40,23 +40,23 @@ Status
 | NAND flash 128 MB | 100% | 12 | 0 | 0 | 0 |
 | Boot chain | 83% | 11 | 1 | 2 | 0 |
 | Ethernet | 100% | 14 | 0 | 0 | 0 |
-| 5G modem | 99% | 9 | 1 | 0 | 0 |
+| 5G modem | 98% | 9 | 2 | 0 | 0 |
 | Wi-Fi | 94% | 8 | 1 | 0 | 0 |
 | LEDs & buttons | 100% | 7 | 0 | 0 | 0 |
 | OpenWrt software | 100% | 11 | 0 | 0 | 0 |
 | Tests & safety | 88% | 15 | 0 | 2 | 0 |
-| **All** | **96%** | 109 | 4 | 4 | 0 |
+| **All** | **96%** | 109 | 5 | 4 | 0 |
 
 </details>
 
 ![progress map](docs/status/progress.svg)
 
 **Engineering status:** see [docs/OVERVIEW.md](docs/OVERVIEW.md) and the research log [notes/findings.md](notes/findings.md). Full documentation: [docs/README.md](docs/README.md).
-**Pre-flash checklist:** 77 of 94 items done (sections A–K). Generated 2026-12-10 from
+**Pre-flash checklist:** 77 of 94 items done (sections A–K). Generated 2026-12-13 from
 `notes/PREFLASH_CHECKLIST.md` (✅ = ticked; ⏳/🔧/👤/❌ = open).
 
 ## Contents
-- `notes/dts/` — device tree (`ipq5018-suncomm-o2.dts`) + 1G fallback
+- `hardware/` — everything per hardware part: device-tree pieces, kernel patches, router files, package lists (see hardware/README.md)
 - `notes/openwrt-port/` — board files, patches (family-D switch 946/947→950/951, modem 952, WAN SerDes-1 953/954), final-image config
 - `notes/tools/` — build scripts (Docker), read-only router tools, disassembly helpers, UART-day guide
 - `notes/findings.md` — full research log; `notes/REPORT.md` — plain-English report

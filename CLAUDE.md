@@ -2,6 +2,8 @@
 
 Owner: see `CLAUDE.local.md` (private, not in git). Reply in English only (no Malay words). The owner is not from an IT background: explain each step simply, one step at a time.
 
+**Moved to a new PC?** Read `notes/NEW_PC_HANDOFF.md` first (setup, checks, where the project stands, next steps).
+
 ## Goal
 Collect every hardware/software detail of the Suncomm O2 Pro 5G CPE, back up the full flash, then work toward a safe OpenWrt port (mainline `qualcommax/ipq50xx`).
 
@@ -39,6 +41,7 @@ Collect every hardware/software detail of the Suncomm O2 Pro 5G CPE, back up the
 - Modem Quectel RM520N-GL (fw RM520NGLAAR01A06M4G) over PCIe/MHI, AT port /dev/ttyUSB2, data `rmnet_mhi0.1`; Suncomm daemons ledeat/lmonitor
 - UART console ttyMSM0 115200 8N1
 - mtd map: 0 SBL1, 1 MIBIB, 2-3 BOOTCONFIG(1), 4-5 QSEE(_1), 6-7 DEVCFG(_1), 8-9 CDT(_1), 10 APPSBLENV, 11-12 APPSBL(_1), 13 ART, 14 ledeinfo, 15 TRAINING, 16 rootfs_1, 17 rootfs, 18-22 UBI volumes (kernel, wifi_fw, bt_fw, ubi_rootfs, rootfs_data)
+- **Router state 2026-12-13 08:43: LIVE ON OPENWRT** (fell back to stock 08:28 after my ingress-SQM test, re-armed 08:37) (owner request): slot A (mtd16 @0x80000) = OpenWrt p12d image, APPSBLENV = env_install_v2 (7fdf7589, boot confirmed fb_count 0), BOOTCONFIG untouched, stock 3.4.2 in slot B. Router commands now go to OpenWrt (`SUNCOMM_PASS=admin` until the owner changes the root password). Back to stock: `suncomm-switch stock`, then zeros env. Test rounds that expect stock preflight will stop safely until then.
 - Router state 2026-12-01 10:30: N4-auto test runs 1–8f done; **N5 done** — spare slot mtd16 (physical 0x80000) = stock 1.5.2 again (5/5 volumes = backup); APPSBLENV = zeros (= backup); mtd0–15 = backup; Tailscale autostart in /overlay. A new test run rewrites the spare slot (then N5 again). **C10 slot-switch rehearsal PASS 2026-12-01 11:13–11:35** (3.4.2 → 1.5.2 → 3.4.2, BOOTCONFIG both ways; notes/openwrt-port/C10_REHEARSAL_PLAN.md). See notes/software_ramboot_plan.md.
 - Full details: `suncomm_o2_full_reference.txt`; documentation map: `docs/README.md` (overview, audit, methods, safety, timeline, glossary).
 

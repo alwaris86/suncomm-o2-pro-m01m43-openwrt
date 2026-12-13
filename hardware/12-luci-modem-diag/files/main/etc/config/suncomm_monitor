@@ -1,0 +1,28 @@
+# Modem monitor settings (LuCI: Modem -> Monitor). Phase 2, 2026-12-12.
+config monitor 'main'
+	option enabled '1'
+	option interval '60'
+	# watchdog step 2: modem restart after this many minutes without internet (step 1 = watchcat link restart at
+	# 10 min, step 3 = watchcat router reboot after 6 h)
+	option watchdog '1'
+	option cfun_after '15'
+
+# SMS forwarding: off until the owner fills in her own destination (method telegram or ntfy)
+config forward 'sms'
+	option method 'off'
+	option tg_token ''
+	option tg_chat ''
+	option ntfy_url 'https://ntfy.sh'
+	option ntfy_topic ''
+	# read-only Telegram commands from your own chat id: /status /ip /signal /speedtest (off by default)
+	option tg_commands '0'
+
+# Auto frequency finder (LuCI: Modem -> Cell lock). normal = off; auto = test every 5G frequency seen here at the
+# chosen hour and keep the fastest (result prefer = soft, lock = only that main frequency). About 30 MB per frequency.
+config finder 'finder'
+	option mode 'normal'
+	option hour '4'
+	option every 'daily'
+	option result 'prefer'
+	option down_mb '25'
+	option up_mb '5'

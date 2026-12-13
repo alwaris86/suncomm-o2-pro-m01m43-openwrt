@@ -1,0 +1,798 @@
+#!/bin/sh
+# rpcd plugin "modem-diag": the LuCI "Modem" pages (5G info, bands, cell lock, SMS, TTL, AT console).
+# AT commands go to the modem's free USB AT port; ModemManager owns the PCIe AT port (/dev/wwan0at0).
+# SMS uses ModemManager (mmcli). TTL edits the fw4 include /etc/nftables.d/10-suncomm-ttl.nft.
+
+. /usr/share/libubox/jshn.sh
+
+PORT=/dev/ttyUSB2
+LOCK=/var/lock/modem-diag.lock
+TTLFILE=/etc/nftables.d/10-suncomm-ttl.nft
+BANDS_ORIG=/etc/suncomm/bands.orig
+
+# $1 = AT command, $2 = idle timeout in ms; prints the reply without CR
+at_send() {
+	# hard cap (p12b): -t is an IDLE timeout, so a stream of unsolicited modem messages right after a start could keep
+	# microcom (and the AT lock) busy for a long time; never longer than the idle time + 4 s
+	printf '%s\r' "$1" | timeout $(( $2 / 1000 + 4 )) microcom -t "$2" -s 115200 "$PORT" 2>/dev/null | tr -d '\r'
+}
+
+# first reply line that is not the echo, blank, or OK
+at_value() {
+	printf '%s\n' "$1" | grep -v -e '^$' -e '^OK$' | grep -vxF "$2" | head -n 1
+}
+
+# reply lines starting with "+", i.e. without echo, blanks and OK
+at_lines() {
+	printf '%s\n' "$1" | grep '^+'
+}
+
+# band list from a +QNWPREFCFG reply: $1 = reply, $2 = key (lte_band, nsa_nr5g_band, nr5g_band)
+band_list() {
+	printf '%s\n' "$1" | sed -n "s/.*\"$2\",\([0-9:]*\).*/\1/p" | head -n 1
+}
+
+reply_error() {
+	json_init
+	json_add_string error "$1"
+	json_dump
+	exit 0
+}
+
+# p12c: the modem monitor marks the port ready once it answers after a start (opening it earlier can block);
+# after 5 min uptime the mark is not needed (monitor switched off)
+at_gate() {
+	[ -f /tmp/modemmon/at.ready ] || [ "$(cut -d. -f1 /proc/uptime)" -ge 300 ] ||
+		reply_error "the modem is still starting (about 2 minutes after a restart); try again in a minute"
+}
+
+port_ready() {
+	[ -c "$PORT" ] || reply_error "USB AT port $PORT not present"
+	at_gate
+	exec 9>"$LOCK"
+	# BusyBox flock has no -w, so retry the non-blocking lock for up to 15 s (p9a: "busy" right after a start)
+	n=0
+	until flock -n 9; do
+		n=$((n + 1))
+		[ $n -ge 15 ] && reply_error "AT port busy (try again in a moment; in use by $(cat /tmp/modem-diag.holder 2>/dev/null))"
+		sleep 1
+	done
+	echo "modem-diag $2 since $(date +%T)" > /tmp/modem-diag.holder
+}
+
+# OK / ERROR check of a write command; $1 = command
+at_set() {
+	r=$(at_send "$1" 2000)
+	printf '%s\n' "$r" | grep -qx 'OK' || reply_error "modem refused: $(printf '%s' "$r" | grep -v '^$' | tail -n 1)"
+}
+
+read_input() {
+	read -r input
+	json_load "$input"
+}
+
+is_digits() {
+	case "$1" in ''|*[!0-9]*) return 1 ;; esac
+	return 0
+}
+
+# colon list of band numbers, each one also in the capability list $2
+check_bands() {
+	case "$1" in
+		'') return 0 ;;
+		*[!0-9:]*|:*|*:|*::*) reply_error "band list must look like 1:3:28" ;;
+	esac
+	for b in $(printf '%s' "$1" | tr ':' ' '); do
+		case ":$2:" in *":$b:"*) ;; *) reply_error "band $b is not supported by the modem" ;; esac
+	done
+}
+
+bands_read() {
+	CUR_LTE=$(band_list "$(at_send 'AT+QNWPREFCFG="lte_band"' 1000)" lte_band)
+	CUR_NSA=$(band_list "$(at_send 'AT+QNWPREFCFG="nsa_nr5g_band"' 1000)" nsa_nr5g_band)
+	CUR_NR=$(band_list "$(at_send 'AT+QNWPREFCFG="nr5g_band"' 1000)" nr5g_band)
+	# policy_band = every band the modem hardware supports. (ue_capability_band only repeats the bands allowed now:
+	# with nr5g_band 28:78 and NSA off it showed "28:78" and "0", so the page could never offer the others - 2026-12-13)
+	cap=$(at_send 'AT+QNWPREFCFG="policy_band"' 1000)
+	[ -n "$(band_list "$cap" nr5g_band)" ] || cap=$(at_send 'AT+QNWPREFCFG="ue_capability_band"' 1000)
+	CAP_LTE=$(band_list "$cap" lte_band)
+	CAP_NSA=$(band_list "$cap" nsa_nr5g_band)
+	CAP_NR=$(band_list "$cap" nr5g_band)
+}
+
+# ---- network mode + APN (plan A2/A3) ------------------------------------------------------------------------
+# ModemManager re-applies UCI network.wwan.allowedmode/preferredmode at every connect, so a mode change writes the
+# modem (mode_pref + nr5g_disable_mode) AND UCI together. The APN lives only in UCI (ModemManager owns the PDP
+# contexts; writing AT+CGDCONT behind its back would be overwritten). Every change keeps the previous setting in
+# /tmp and the very first change keeps the original in /etc/suncomm (for "Restore original"). If there is no
+# internet 3 minutes after a change, the previous setting comes back by itself (same safety net as the cell lock).
+MODE_ORIG=/etc/suncomm/mode.orig
+APN_ORIG=/etc/suncomm/apn.orig
+STATE=/tmp/modem-diag
+
+# value of a +QNWPREFCFG reply: $1 = reply, $2 = key
+qnw_value() {
+	printf '%s\n' "$1" | sed -n "s/.*\"$2\",\([A-Za-z0-9:]*\).*/\1/p" | head -n 1
+}
+
+# key=value file reader: $1 = file, $2 = key
+kv() {
+	sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n 1
+}
+
+mode_read() {
+	CUR_MP=$(qnw_value "$(at_send 'AT+QNWPREFCFG="mode_pref"' 1000)" mode_pref)
+	CUR_DIS=$(qnw_value "$(at_send 'AT+QNWPREFCFG="nr5g_disable_mode"' 1000)" nr5g_disable_mode)
+	CUR_AM=$(uci -q get network.wwan.allowedmode)
+	CUR_PM=$(uci -q get network.wwan.preferredmode)
+}
+
+mode_save() {   # $1 = file
+	mkdir -p "${1%/*}"
+	printf 'mode_pref=%s\ndisable=%s\nallowedmode=%s\npreferredmode=%s\n' "$CUR_MP" "$CUR_DIS" "$CUR_AM" "$CUR_PM" > "$1"
+}
+
+# $1 = mode_pref, $2 = nr5g_disable_mode, $3 = UCI allowedmode, $4 = UCI preferredmode (both may be empty)
+mode_write() {
+	case "$1" in ''|*[!A-Z0-9:]*) reply_error "bad mode_pref '$1'" ;; esac
+	case "$2" in 0|1|2) ;; *) reply_error "bad nr5g_disable_mode '$2'" ;; esac
+	case "$3$4" in *[!a-z0-9\|]*) reply_error "bad ModemManager mode '$3' '$4'" ;; esac
+	at_set "AT+QNWPREFCFG=\"mode_pref\",$1"
+	at_set "AT+QNWPREFCFG=\"nr5g_disable_mode\",$2"
+	if [ -n "$3" ]; then uci set network.wwan.allowedmode="$3"; else uci -q delete network.wwan.allowedmode; fi
+	if [ -n "$4" ]; then uci set network.wwan.preferredmode="$4"; else uci -q delete network.wwan.preferredmode; fi
+	uci commit network
+}
+
+mode_write_file() {   # $1 = saved file
+	[ -s "$1" ] || reply_error "no saved mode setting"
+	mode_write "$(kv "$1" mode_pref)" "$(kv "$1" disable)" "$(kv "$1" allowedmode)" "$(kv "$1" preferredmode)"
+}
+
+apn_read() {
+	CUR_APN=$(uci -q get network.wwan.apn)
+	CUR_IPT=$(uci -q get network.wwan.iptype)
+	CUR_AUTH=$(uci -q get network.wwan.allowedauth)
+	CUR_USER=$(uci -q get network.wwan.username)
+	CUR_PASS=$(uci -q get network.wwan.password)
+}
+
+apn_save() {   # $1 = file
+	mkdir -p "${1%/*}"
+	( umask 077; printf 'apn=%s\niptype=%s\nauth=%s\nusername=%s\npassword=%s\n' \
+		"$CUR_APN" "$CUR_IPT" "$CUR_AUTH" "$CUR_USER" "$CUR_PASS" > "$1" )
+}
+
+# safe text for UCI fields: printable, no quotes, backslash, backtick or dollar
+safe_text() {
+	case "$1" in *[![:print:]]*|*\'*|*\"*|*\\*|*\`*|*\$*) return 1 ;; esac
+	[ ${#1} -le 64 ]
+}
+
+# $1 = apn, $2 = iptype, $3 = auth list ("", "none", "pap", "chap" or "pap chap"), $4 = username, $5 = password
+apn_write() {
+	case "$1" in *[!A-Za-z0-9._-]*) reply_error "APN may only contain letters, digits, dot, dash and underscore" ;; esac
+	[ ${#1} -le 62 ] || reply_error "APN too long"
+	case "$2" in ipv4|ipv6|ipv4v6) ;; *) reply_error "IP type must be ipv4, ipv6 or ipv4v6" ;; esac
+	case "$3" in ''|none|pap|chap|'pap chap') ;; *) reply_error "bad authentication type" ;; esac
+	safe_text "$4" && safe_text "$5" || reply_error "user name and password: up to 64 characters, no quotes, \\, \` or \$"
+	uci set network.wwan.apn="$1"
+	uci set network.wwan.iptype="$2"
+	uci -q delete network.wwan.allowedauth
+	for a in $3; do uci add_list network.wwan.allowedauth="$a"; done
+	if [ -n "$4" ]; then uci set network.wwan.username="$4"; else uci -q delete network.wwan.username; fi
+	if [ -n "$5" ]; then uci set network.wwan.password="$5"; else uci -q delete network.wwan.password; fi
+	uci commit network
+}
+
+apn_write_file() {   # $1 = saved file
+	[ -s "$1" ] || reply_error "no saved APN setting"
+	apn_write "$(kv "$1" apn)" "$(kv "$1" iptype)" "$(kv "$1" auth)" "$(kv "$1" username)" "$(kv "$1" password)"
+}
+
+# reconnect the 5G link so ModemManager applies the new UCI setting (detached, after the RPC answer)
+wwan_restart() {
+	( exec 9>&-; sleep 2; ifup wwan ) </dev/null >/dev/null 2>&1 &
+}
+
+net_ok() {
+	ping -c 3 -W 3 1.1.1.1 >/dev/null 2>&1 || ping -c 3 -W 3 8.8.8.8 >/dev/null 2>&1
+}
+
+# ---- 5G frequency lists (owner 2026-12-13): AT+QNWCFG="nr5g_earfcn_lock" (only these) / "nr5g_pref_freq_list" (try first)
+# reply: +QNWCFG: "nr5g_earfcn_lock",0   or   ...,2,627360:30:152670:15   (count, then ARFCN:SCS pairs)
+freq_read() {   # $1 = nr5g_earfcn_lock / nr5g_pref_freq_list -> prints "0" or "N,a:s:a:s"
+	at_send "AT+QNWCFG=\"$1\"" 1500 | sed -n "s/^+QNWCFG: \"$1\",//p" | head -n 1
+}
+
+freq_write() {   # $1 = key, $2 = "0" or "N,a:s:..."
+	at_set "AT+QNWCFG=\"$1\",$2"
+}
+
+# $1 = mode / apn / freq: after 3 minutes without internet, put back $STATE/$1.prev. A newer change replaces the token,
+# so only the guard of the latest change acts.
+guard_start() {
+	token="$$.$(date +%s)"
+	echo "$token" > "$STATE/$1.guard"
+	(
+		exec 9>&-
+		sleep 180
+		[ "$(cat "$STATE/$1.guard" 2>/dev/null)" = "$token" ] || exit 0
+		net_ok && { rm -f "$STATE/$1.guard"; exit 0; }
+		"$0" undo "$1"
+	) </dev/null >/dev/null 2>&1 &
+}
+
+# the finder holds this lock while it runs
+finder_running() { ! ( exec 8>/var/lock/suncomm-freqfinder.lock; flock -n 8 ); }
+
+ttl_write() {   # $1 = 1/0, $2 = value
+	mkdir -p "${TTLFILE%/*}"
+	{
+		echo "# Suncomm O2 Pro: TTL / hop limit on the 5G link (LuCI Modem > TTL). The operator treats TTL 127/63 as tethering."
+		echo "# fw4 includes this file inside \"table inet fw4\"."
+		echo "chain suncomm_ttl {"
+		echo "	type filter hook postrouting priority mangle; policy accept;"
+		if [ "$1" = 1 ]; then
+			for i in wwan qmapmux; do
+				echo "	oifname \"$i*\" meta nfproto ipv4 meta l4proto != icmp ip ttl set $2"
+				echo "	oifname \"$i*\" meta nfproto ipv6 meta l4proto != ipv6-icmp ip6 hoplimit set $2"
+			done
+		fi
+		echo "}"
+	} > "$TTLFILE.new" && mv "$TTLFILE.new" "$TTLFILE"
+}
+
+case "$1" in
+list)
+	cat <<-'EOF'
+	{ "info": { }, "status": { }, "bands_get": { }, "cell_get": { }, "sms_list": { }, "ttl_get": { },
+	  "exec": { "cmd": "str" },
+	  "bands_set": { "lte": "str", "nsa": "str", "nr": "str" }, "bands_restore": { },
+	  "cell_set": { "rat": "str", "arfcn": "str", "pci": "str", "scs": "str", "band": "str" },
+	  "cell_clear": { "rat": "str" },
+	  "sms_send": { "number": "str", "text": "str" }, "sms_delete": { "path": "str" },
+	  "ttl_set": { "enabled": true, "value": 64 },
+	  "mode_get": { }, "mode_set": { "mode": "str", "lte": true, "sa": true, "nsa": true }, "mode_restore": { },
+	  "apn_get": { },
+	  "apn_set": { "apn": "str", "iptype": "str", "auth": "str", "username": "str", "password": "str" },
+	  "apn_restore": { },
+	  "monitor_get": { },
+	  "monitor_set": { "watchdog": true, "cfun_after": 15, "method": "str", "tg_token": "str", "tg_chat": "str",
+	                   "ntfy_url": "str", "ntfy_topic": "str", "tg_commands": true },
+	  "monitor_test": { },
+	  "speedtest_start": { }, "speedtest_get": { }, "aim": { },
+	  "freq_get": { }, "freq_set": { "kind": "str", "list": "str" }, "freq_clear": { "kind": "str" },
+	  "finder_get": { }, "finder_set": { "mode": "str", "hour": 4, "every": "str", "result": "str" },
+	  "finder_run": { }, "finder_stop": { } }
+	EOF
+	;;
+undo)
+	# internal (guard_start only, never called by rpcd): put back the setting from before the last change
+	mkdir -p "$STATE"
+	case "$2" in
+	mode)
+		exec 9>"$LOCK"; flock 9
+		mode_write_file "$STATE/mode.prev"
+		;;
+	apn)
+		apn_write_file "$STATE/apn.prev"
+		;;
+	freq)
+		exec 9>"$LOCK"; flock 9
+		for k in nr5g_earfcn_lock nr5g_pref_freq_list; do
+			v=$(sed -n "s/^$k=//p" "$STATE/freq.prev"); [ -n "$v" ] && at_send "AT+QNWCFG=\"$k\",$v" 2000 >/dev/null
+		done
+		;;
+	*) exit 1 ;;
+	esac
+	rm -f "$STATE/$2.guard"
+	logger -t modem-diag "no internet 3 min after the $2 change: previous $2 setting put back"
+	exec 9>&-
+	wwan_restart
+	;;
+call)
+	case "$2" in
+	info)
+		port_ready
+		json_init
+		json_add_string port "$PORT"
+		for kv in manufacturer:AT+CGMI model:AT+CGMM revision:AT+CGMR firmware:AT+QGMR serial:AT+CGSN; do   # firmware = full build (2026-12-13)
+			json_add_string "${kv%%:*}" "$(at_value "$(at_send "${kv#*:}" 1000)" "${kv#*:}")"
+		done
+		json_dump
+		;;
+	status)
+		port_ready
+		json_init
+		json_add_string servingcell "$(at_lines "$(at_send 'AT+QENG="servingcell"' 1000)")"
+		json_add_string cainfo "$(at_lines "$(at_send 'AT+QCAINFO' 1000)")"
+		json_add_string nwinfo "$(at_lines "$(at_send 'AT+QNWINFO' 1000)")"
+		json_add_string temp "$(at_lines "$(at_send 'AT+QTEMP' 1000)")"
+		json_dump
+		;;
+	bands_get)
+		port_ready
+		bands_read
+		json_init
+		json_add_string lte "$CUR_LTE"
+		json_add_string nsa "$CUR_NSA"
+		json_add_string nr "$CUR_NR"
+		json_add_string cap_lte "$CAP_LTE"
+		json_add_string cap_nsa "$CAP_NSA"
+		json_add_string cap_nr "$CAP_NR"
+		json_add_boolean saved "$([ -s "$BANDS_ORIG" ] && echo 1 || echo 0)"
+		json_dump
+		;;
+	bands_set)
+		read_input
+		json_get_vars lte nsa nr
+		[ -n "$lte$nsa$nr" ] || reply_error "nothing to set"
+		port_ready
+		bands_read
+		check_bands "$lte" "$CAP_LTE"
+		check_bands "$nsa" "$CAP_NSA"
+		check_bands "$nr" "$CAP_NR"
+		if [ ! -s "$BANDS_ORIG" ]; then
+			mkdir -p "${BANDS_ORIG%/*}"
+			printf 'lte=%s\nnsa=%s\nnr=%s\n' "$CUR_LTE" "$CUR_NSA" "$CUR_NR" > "$BANDS_ORIG"
+		fi
+		[ -n "$lte" ] && at_set "AT+QNWPREFCFG=\"lte_band\",$lte"
+		[ -n "$nsa" ] && at_set "AT+QNWPREFCFG=\"nsa_nr5g_band\",$nsa"
+		[ -n "$nr" ] && at_set "AT+QNWPREFCFG=\"nr5g_band\",$nr"
+		logger -t modem-diag "bands set: lte=$lte nsa=$nsa nr=$nr"
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	bands_restore)
+		[ -s "$BANDS_ORIG" ] || reply_error "no saved band setting"
+		port_ready
+		o_lte=$(sed -n 's/^lte=//p' "$BANDS_ORIG")
+		o_nsa=$(sed -n 's/^nsa=//p' "$BANDS_ORIG")
+		o_nr=$(sed -n 's/^nr=//p' "$BANDS_ORIG")
+		[ -n "$o_lte" ] && at_set "AT+QNWPREFCFG=\"lte_band\",$o_lte"
+		[ -n "$o_nsa" ] && at_set "AT+QNWPREFCFG=\"nsa_nr5g_band\",$o_nsa"
+		[ -n "$o_nr" ] && at_set "AT+QNWPREFCFG=\"nr5g_band\",$o_nr"
+		logger -t modem-diag "bands restored to the saved setting"
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	cell_get)
+		port_ready
+		json_init
+		json_add_string lte "$(at_lines "$(at_send 'AT+QNWLOCK="common/4g"' 1000)")"
+		json_add_string nr "$(at_lines "$(at_send 'AT+QNWLOCK="common/5g"' 1000)")"
+		json_add_string servingcell "$(at_lines "$(at_send 'AT+QENG="servingcell"' 1000)")"
+		json_dump
+		;;
+	freq_get)
+		port_ready
+		json_init
+		json_add_string lock "$(freq_read nr5g_earfcn_lock)"
+		json_add_string pref "$(freq_read nr5g_pref_freq_list)"
+		json_add_string servingcell "$(at_lines "$(at_send 'AT+QENG="servingcell"' 1000)")"
+		json_add_string ca "$(sed -n 's/^ca=//p' /tmp/modemmon/now 2>/dev/null)"
+		json_add_string calog "$(tail -n 200 /tmp/modemmon/ca.log 2>/dev/null)"
+		json_add_boolean guard "$([ -e "$STATE/freq.guard" ] && echo 1 || echo 0)"
+		json_dump
+		;;
+	freq_set|freq_clear)
+		read_input
+		json_get_vars kind list
+		case "$kind" in lock) key=nr5g_earfcn_lock ;; pref) key=nr5g_pref_freq_list ;; *) reply_error "kind must be lock or pref" ;; esac
+		if [ "$2" = freq_clear ]; then
+			val=0
+		else
+			# list = "627360:30,152670:15" (comma between frequencies)
+			n=0; pairs=""
+			for e in $(printf '%s' "$list" | tr ',' ' '); do
+				a=${e%%:*}; c=${e#*:}
+				is_digits "$a" && [ ${#a} -le 7 ] || reply_error "frequency (ARFCN) '$a' must be a number"
+				case "$c" in 15|30|60|120|240) ;; *) reply_error "SCS for $a must be 15, 30, 60, 120 or 240" ;; esac
+				pairs="$pairs:$a:$c"; n=$((n + 1))
+			done
+			[ "$n" -ge 1 ] && [ "$n" -le 32 ] || reply_error "choose 1 to 32 frequencies"
+			val="$n,${pairs#:}"
+		fi
+		port_ready
+		mkdir -p "$STATE"
+		[ -e "$STATE/freq.guard" ] || printf 'nr5g_earfcn_lock=%s\nnr5g_pref_freq_list=%s\n' \
+			"$(freq_read nr5g_earfcn_lock)" "$(freq_read nr5g_pref_freq_list)" > "$STATE/freq.prev"
+		freq_write "$key" "$val"
+		logger -t modem-diag "5G frequency $kind set to '$val' (put back if no internet 3 min later)"
+		guard_start freq
+		json_init
+		json_add_string result "ok"
+		json_add_string now "$(freq_read "$key")"
+		json_dump
+		;;
+	# ---- optional auto frequency finder (owner 2026-12-13): /usr/sbin/suncomm-freqfinder, scheduled by suncomm-modemmon
+	finder_get)
+		json_init
+		for k in mode:normal hour:4 every:daily result:prefer down_mb:25 up_mb:5; do
+			json_add_string "${k%%:*}" "$(uci -q get "suncomm_monitor.finder.${k%%:*}" || echo "${k#*:}")"
+		done
+		json_add_string status "$(cat /tmp/modemmon/finder.txt 2>/dev/null)"
+		json_add_string last "$(cat /etc/suncomm/finder.last 2>/dev/null)"
+		json_add_boolean running "$(finder_running && echo 1 || echo 0)"
+		json_dump
+		;;
+	finder_set)
+		read_input
+		json_get_vars mode hour every result
+		case "$mode" in normal|auto) ;; *) reply_error "mode must be normal or auto" ;; esac
+		case "$every" in daily|weekly) ;; *) reply_error "every must be daily or weekly" ;; esac
+		case "$result" in prefer|lock) ;; *) reply_error "result must be prefer or lock" ;; esac
+		is_digits "$hour" && [ "$hour" -le 23 ] || reply_error "hour must be 0 to 23"
+		uci -q get suncomm_monitor.finder >/dev/null || uci set suncomm_monitor.finder=finder
+		uci set suncomm_monitor.finder.mode="$mode"; uci set suncomm_monitor.finder.hour="$hour"
+		uci set suncomm_monitor.finder.every="$every"; uci set suncomm_monitor.finder.result="$result"
+		uci commit suncomm_monitor
+		logger -t modem-diag "auto frequency finder: $mode, $every at $hour:00, keep as $result"
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	finder_run)
+		[ -x /usr/sbin/suncomm-freqfinder ] || reply_error "finder not installed"
+		finder_running && reply_error "the finder is already running"
+		( exec 9>&-; /usr/sbin/suncomm-freqfinder run ) </dev/null >/dev/null 2>&1 &
+		json_init
+		json_add_string result "started"
+		json_dump
+		;;
+	finder_stop)
+		# the finder puts the previous setting back when it is stopped (trap INT TERM)
+		pids=$(pgrep -f 'sh /usr/sbin/suncomm-freqfinder') || reply_error "the finder is not running"
+		kill $pids
+		json_init
+		json_add_string result "stopping"
+		json_dump
+		;;
+	cell_set)
+		read_input
+		json_get_vars rat arfcn pci scs band
+		is_digits "$arfcn" && is_digits "$pci" || reply_error "ARFCN and PCI must be numbers"
+		case "$rat" in
+			4g) cmd="AT+QNWLOCK=\"common/4g\",1,$arfcn,$pci" ;;
+			5g)
+				case "$scs" in 15|30|60|120|240) ;; *) reply_error "SCS must be 15, 30, 60, 120 or 240" ;; esac
+				is_digits "$band" || reply_error "band must be a number"
+				cmd="AT+QNWLOCK=\"common/5g\",$pci,$arfcn,$scs,$band" ;;
+			*) reply_error "rat must be 4g or 5g" ;;
+		esac
+		port_ready
+		at_set "$cmd"
+		logger -t modem-diag "cell lock $rat: $cmd (auto-unlock in 3 min if there is no internet)"
+		# Safety net: a wrong lock means no signal, so undo it if the internet is gone 3 minutes later.
+		(
+			exec 9>&-
+			sleep 180
+			ping -c 3 -W 3 1.1.1.1 >/dev/null 2>&1 && exit 0
+			exec 9>"$LOCK"; flock 9
+			at_send "AT+QNWLOCK=\"common/$rat\",0" 2000 >/dev/null
+			logger -t modem-diag "no internet 3 min after the cell lock: $rat lock removed"
+		) </dev/null >/dev/null 2>&1 &
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	cell_clear)
+		read_input
+		json_get_var rat rat
+		case "$rat" in 4g|5g) ;; *) reply_error "rat must be 4g or 5g" ;; esac
+		port_ready
+		at_set "AT+QNWLOCK=\"common/$rat\",0"
+		logger -t modem-diag "cell lock $rat removed"
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	sms_list)
+		json_init
+		json_add_array messages
+		for p in $(mmcli -m any --messaging-list-sms -J 2>/dev/null | jsonfilter -e '@["modem.messaging.sms"][*]'); do
+			j=$(mmcli -s "$p" -J 2>/dev/null) || continue
+			json_add_object
+			json_add_string path "$p"
+			json_add_string number "$(printf '%s' "$j" | jsonfilter -e '@.sms.content.number')"
+			json_add_string text "$(printf '%s' "$j" | jsonfilter -e '@.sms.content.text')"
+			json_add_string timestamp "$(printf '%s' "$j" | jsonfilter -e '@.sms.properties.timestamp')"
+			json_add_string state "$(printf '%s' "$j" | jsonfilter -e '@.sms.properties.state')"
+			json_add_string type "$(printf '%s' "$j" | jsonfilter -e '@.sms.properties["pdu-type"]')"
+			json_close_object
+		done
+		json_close_array
+		json_dump
+		;;
+	sms_send)
+		read_input
+		json_get_vars number text
+		case "$number" in
+			+[0-9]*|[0-9]*) ;;
+			*) reply_error "number must be digits, optionally starting with +" ;;
+		esac
+		case "${number#+}" in *[!0-9]*) reply_error "number must be digits, optionally starting with +" ;; esac
+		[ ${#number} -le 20 ] || reply_error "number too long"
+		[ -n "$text" ] && [ ${#text} -le 640 ] || reply_error "text must be 1 to 640 characters"
+		case "$text" in *"'"*|*\\*|*[![:print:]]*) reply_error "text may not contain ' or \\ or control characters" ;; esac
+		out=$(mmcli -m any --messaging-create-sms="number='$number',text='$text'" 2>&1)
+		p=$(printf '%s\n' "$out" | grep -o '/org/freedesktop/ModemManager1/SMS/[0-9]*' | head -n 1)
+		[ -n "$p" ] || reply_error "could not create the SMS: $out"
+		out=$(mmcli -s "$p" --send 2>&1) || reply_error "could not send: $out"
+		logger -t modem-diag "SMS sent to $number"
+		json_init
+		json_add_string result "sent"
+		json_dump
+		;;
+	sms_delete)
+		read_input
+		json_get_var path path
+		case "$path" in
+			/org/freedesktop/ModemManager1/SMS/*) is_digits "${path##*/}" || reply_error "bad SMS path" ;;
+			*) reply_error "bad SMS path" ;;
+		esac
+		out=$(mmcli -m any --messaging-delete-sms="$path" 2>&1) || reply_error "could not delete: $out"
+		json_init
+		json_add_string result "deleted"
+		json_dump
+		;;
+	ttl_get)
+		v=$(sed -n 's/.*ip ttl set \([0-9]*\).*/\1/p' "$TTLFILE" 2>/dev/null | head -n 1)
+		json_init
+		json_add_boolean enabled "$([ -n "$v" ] && echo 1 || echo 0)"
+		json_add_int value "${v:-64}"
+		json_add_boolean active "$(nft list chain inet fw4 suncomm_ttl 2>/dev/null | grep -q 'ttl set' && echo 1 || echo 0)"
+		json_dump
+		;;
+	ttl_set)
+		read_input
+		json_get_vars enabled value
+		is_digits "$value" && [ "$value" -ge 1 ] && [ "$value" -le 255 ] || reply_error "TTL must be 1 to 255"
+		[ "$enabled" = 1 ] || enabled=0
+		cp "$TTLFILE" /tmp/suncomm-ttl.prev 2>/dev/null
+		ttl_write "$enabled" "$value"
+		if ! fw4 -q reload; then
+			[ -f /tmp/suncomm-ttl.prev ] && mv /tmp/suncomm-ttl.prev "$TTLFILE" && fw4 -q reload
+			reply_error "firewall reload failed; old TTL setting kept"
+		fi
+		logger -t modem-diag "TTL: enabled=$enabled value=$value"
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	mode_get)
+		port_ready
+		mode_read
+		json_init
+		json_add_string mode_pref "$CUR_MP"
+		json_add_string disable "$CUR_DIS"
+		json_add_string allowedmode "$CUR_AM"
+		json_add_string preferredmode "$CUR_PM"
+		json_add_string servingcell "$(at_lines "$(at_send 'AT+QENG="servingcell"' 1000)")"
+		json_add_boolean saved "$([ -s "$MODE_ORIG" ] && echo 1 || echo 0)"
+		json_add_boolean guard "$([ -s "$STATE/mode.guard" ] && echo 1 || echo 0)"
+		json_dump
+		;;
+	mode_set)
+		read_input
+		json_get_vars mode lte sa nsa
+		case "$mode" in
+			auto)   mp=AUTO; dis=0; am=any; pm= ;;
+			sa)     lte=0; sa=1; nsa=0 ;;
+			nsa)    lte=0; sa=0; nsa=1 ;;
+			lte)    lte=1; sa=0; nsa=0 ;;
+			manual) ;;
+			*) reply_error "mode must be auto, sa, nsa, lte or manual" ;;
+		esac
+		if [ "$mode" != auto ]; then
+			[ "$lte" = 1 ] || lte=0; [ "$sa" = 1 ] || sa=0; [ "$nsa" = 1 ] || nsa=0
+			[ "$lte$sa$nsa" = 000 ] && reply_error "tick at least one network type"
+			# 5G NSA needs 4G as its anchor, so NSA always brings LTE into mode_pref
+			use_lte=0; use_nr=0
+			[ "$lte" = 1 ] || [ "$nsa" = 1 ] && use_lte=1
+			[ "$sa" = 1 ] || [ "$nsa" = 1 ] && use_nr=1
+			case "$use_lte$use_nr" in
+				10) mp=LTE;      am=4g;      pm= ;;
+				01) mp=NR5G;     am=5g;      pm= ;;
+				11) mp=LTE:NR5G; am='4g|5g'; pm=5g ;;
+			esac
+			case "$sa$nsa" in 10) dis=2 ;; 01) dis=1 ;; *) dis=0 ;; esac
+		fi
+		port_ready
+		mode_read
+		[ -n "$CUR_MP" ] && [ -n "$CUR_DIS" ] || reply_error "could not read the current mode from the modem; nothing changed"
+		mkdir -p "$STATE"
+		[ -s "$MODE_ORIG" ] || mode_save "$MODE_ORIG"
+		mode_save "$STATE/mode.prev"
+		mode_write "$mp" "$dis" "$am" "$pm"
+		logger -t modem-diag "network mode: $mode -> mode_pref=$mp nr5g_disable_mode=$dis allowedmode=$am${pm:+ preferredmode=$pm} (auto-undo in 3 min if there is no internet)"
+		exec 9>&-
+		wwan_restart
+		guard_start mode
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	mode_restore)
+		[ -s "$MODE_ORIG" ] || reply_error "no saved mode setting"
+		port_ready
+		mode_write_file "$MODE_ORIG"
+		rm -f "$STATE/mode.guard"
+		logger -t modem-diag "network mode restored to the saved setting"
+		exec 9>&-
+		wwan_restart
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	apn_get)
+		apn_read
+		json_init
+		json_add_string apn "$CUR_APN"
+		json_add_string iptype "${CUR_IPT:-ipv4v6}"
+		json_add_string auth "$CUR_AUTH"
+		json_add_string username "$CUR_USER"
+		json_add_string password "$CUR_PASS"
+		json_add_boolean saved "$([ -s "$APN_ORIG" ] && echo 1 || echo 0)"
+		json_add_boolean guard "$([ -s "$STATE/apn.guard" ] && echo 1 || echo 0)"
+		# the modem's own PDP list, read-only (ModemManager sets it from UCI at every connect)
+		pdp=""
+		if [ -c "$PORT" ]; then
+			exec 9>"$LOCK"
+			flock -n 9 && pdp=$(at_lines "$(at_send 'AT+CGDCONT?' 1000)")
+			exec 9>&-
+		fi
+		json_add_string pdp "$pdp"
+		json_dump
+		;;
+	apn_set)
+		read_input
+		json_get_vars apn iptype auth username password
+		case "$auth" in
+			auto|'') auth= ;;
+			both) auth='pap chap' ;;
+			none|pap|chap) ;;
+			*) reply_error "authentication must be auto, none, pap, chap or both" ;;
+		esac
+		apn_read
+		mkdir -p "$STATE"
+		[ -s "$APN_ORIG" ] || apn_save "$APN_ORIG"
+		apn_save "$STATE/apn.prev"
+		apn_write "$apn" "$iptype" "$auth" "$username" "$password"
+		logger -t modem-diag "APN: '$apn' $iptype${auth:+ auth=$auth}${username:+ user set} (auto-undo in 3 min if there is no internet)"
+		wwan_restart
+		guard_start apn
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	apn_restore)
+		apn_write_file "$APN_ORIG"
+		rm -f "$STATE/apn.guard"
+		logger -t modem-diag "APN restored to the saved setting"
+		wwan_restart
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	# ---- Modem -> Monitor (phase 2): settings in /etc/config/suncomm_monitor, data from suncomm-modemmon in /tmp
+	monitor_get)
+		json_init
+		json_add_string watchdog "$(uci -q get suncomm_monitor.main.watchdog)"
+		json_add_string cfun_after "$(uci -q get suncomm_monitor.main.cfun_after)"
+		json_add_string method "$(uci -q get suncomm_monitor.sms.method)"
+		# the bot token is never sent back to the browser, only whether one is set
+		[ -n "$(uci -q get suncomm_monitor.sms.tg_token)" ] && json_add_boolean tg_token_set 1 || json_add_boolean tg_token_set 0
+		json_add_string tg_chat "$(uci -q get suncomm_monitor.sms.tg_chat)"
+		json_add_string ntfy_url "$(uci -q get suncomm_monitor.sms.ntfy_url)"
+		json_add_string ntfy_topic "$(uci -q get suncomm_monitor.sms.ntfy_topic)"
+		json_add_string tg_commands "$(uci -q get suncomm_monitor.sms.tg_commands)"
+		pgrep -f /usr/sbin/suncomm-modemmon >/dev/null && json_add_boolean running 1 || json_add_boolean running 0
+		json_add_string now "$(cat /tmp/modemmon/now 2>/dev/null)"
+		json_add_string history "$(cat /tmp/modemmon/history.csv 2>/dev/null)"
+		json_add_string calog "$(tail -n 50 /tmp/modemmon/ca.log 2>/dev/null)"
+		json_add_string events "$(tail -n 50 /tmp/modemmon/events.log 2>/dev/null)"
+		json_dump
+		;;
+	monitor_set)
+		read_input
+		json_get_vars watchdog cfun_after method tg_token tg_chat ntfy_url ntfy_topic tg_commands
+		[ "$watchdog" = 1 ] || watchdog=0
+		[ "$tg_commands" = 1 ] || tg_commands=0
+		is_digits "$cfun_after" && [ "$cfun_after" -ge 5 ] && [ "$cfun_after" -le 360 ] || reply_error "modem restart time must be 5 to 360 minutes"
+		case "$method" in off|telegram|ntfy) ;; *) reply_error "method must be off, telegram or ntfy" ;; esac
+		case "$tg_token" in *[!0-9A-Za-z:_-]*) reply_error "the bot token may only contain letters, digits, : _ -" ;; esac
+		case "$tg_chat" in ''|-[0-9]*|[0-9]*) ;; *) reply_error "the chat id must be a number" ;; esac
+		case "$tg_chat" in -*[!0-9]*|[0-9]*[!0-9]*) reply_error "the chat id must be a number" ;; esac
+		case "$ntfy_url" in https://*) ;; *) reply_error "the ntfy server must start with https://" ;; esac
+		case "${ntfy_url#https://}" in ''|*[!0-9A-Za-z.:/_-]*) reply_error "the ntfy server address has invalid characters" ;; esac
+		case "$ntfy_topic" in *[!0-9A-Za-z_-]*) reply_error "the ntfy topic may only contain letters, digits, _ -" ;; esac
+		if [ "$method" = telegram ]; then
+			[ -n "$tg_token$(uci -q get suncomm_monitor.sms.tg_token)" ] && [ -n "$tg_chat" ] || reply_error "Telegram needs a bot token and a chat id"
+		fi
+		[ "$method" = ntfy ] && [ -z "$ntfy_topic" ] && reply_error "ntfy needs a topic"
+		uci -q get suncomm_monitor.main >/dev/null || reply_error "settings file /etc/config/suncomm_monitor missing"
+		uci set suncomm_monitor.main.watchdog="$watchdog"
+		uci set suncomm_monitor.main.cfun_after="$cfun_after"
+		uci set suncomm_monitor.sms.method="$method"
+		[ -n "$tg_token" ] && uci set suncomm_monitor.sms.tg_token="$tg_token"   # empty = keep the saved token
+		uci set suncomm_monitor.sms.tg_chat="$tg_chat"
+		uci set suncomm_monitor.sms.ntfy_url="$ntfy_url"
+		uci set suncomm_monitor.sms.ntfy_topic="$ntfy_topic"
+		uci set suncomm_monitor.sms.tg_commands="$tg_commands"
+		uci commit suncomm_monitor
+		logger -t modem-diag "monitor settings: watchdog=$watchdog after=${cfun_after}min sms=$method tg_commands=$tg_commands"
+		/etc/init.d/suncomm-modemmon restart >/dev/null 2>&1
+		json_init
+		json_add_string result "ok"
+		json_dump
+		;;
+	monitor_test)
+		r=$(/usr/sbin/suncomm-modemmon test 2>&1)
+		json_init
+		case "$r" in sent) json_add_string result "ok" ;; *) json_add_string error "$r" ;; esac
+		json_dump
+		;;
+	# ---- antenna aiming + per-antenna health (phase 3 F1/F2): fast, read-only; never waits long for the port
+	aim)
+		[ -c "$PORT" ] || reply_error "USB AT port $PORT not present"
+		at_gate
+		exec 9>"$LOCK"
+		n=0; until flock -n 9; do n=$((n + 1)); [ $n -ge 3 ] && reply_error "busy ($(cat /tmp/modem-diag.holder 2>/dev/null))"; sleep 1; done   # monitor reads take ~2.5 s (p12a)
+		echo "aim since $(date +%T)" > /tmp/modem-diag.holder
+		cell=$(at_send 'AT+QENG="servingcell"' 300)
+		ant=$(at_send 'AT+QRSRP' 300)
+		json_init
+		json_add_string servingcell "$(at_lines "$cell" | grep '^+QENG')"
+		json_add_string qrsrp "$(at_lines "$ant" | grep '^+QRSRP')"
+		json_dump
+		;;
+	# ---- speed test (phase 3 D3): runs in the background, the page polls speedtest_get
+	speedtest_start)
+		[ -x /usr/sbin/suncomm-speedtest ] || reply_error "speed test not installed"
+		grep -q '^state=running' /tmp/modemmon/speedtest.txt 2>/dev/null && [ $(( $(date +%s) - $(sed -n 's/^started=//p' /tmp/modemmon/speedtest.txt) )) -lt 120 ] && reply_error "a speed test is already running"
+		( exec 9>&-; /usr/sbin/suncomm-speedtest ) </dev/null >/dev/null 2>&1 &
+		json_init
+		json_add_string result "started"
+		json_dump
+		;;
+	speedtest_get)
+		json_init
+		json_add_string result "$(cat /tmp/modemmon/speedtest.txt 2>/dev/null)"
+		json_dump
+		;;
+	exec)
+		read_input
+		json_get_var cmd cmd
+
+		[ ${#cmd} -le 256 ] || reply_error "command too long"
+		case "$cmd" in
+			[Aa][Tt]*) ;;
+			*) reply_error "command must start with AT" ;;
+		esac
+		case "$cmd" in
+			*[![:print:]]*|*[\;\|\&\`\$\<\>\\]*) reply_error "invalid characters in command" ;;
+		esac
+
+		port_ready
+
+		# Modem reset: answer first, send a moment later, fully detached from rpcd.
+		ucmd=$(printf '%s' "$cmd" | tr 'a-z' 'A-Z')
+		if [ "$ucmd" = "AT+CFUN=1,1" ]; then
+			( sleep 1; at_send "$cmd" 1000 ) </dev/null >/dev/null 2>&1 &
+			json_init
+			json_add_string output "Modem reset requested; the 5G link drops for about a minute."
+			json_dump
+			exit 0
+		fi
+
+		json_init
+		json_add_string output "$(at_send "$cmd" 2000)"
+		json_dump
+		;;
+	esac
+	;;
+esac

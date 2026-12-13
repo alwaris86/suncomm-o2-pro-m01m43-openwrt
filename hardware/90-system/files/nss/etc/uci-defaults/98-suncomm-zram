@@ -1,0 +1,6 @@
+#!/bin/sh
+# phase 1 E2 (2026-12-12): zram swap size. Default of zram-swap = half the RAM (~207 MB of uncompressed pages);
+# 128 MB is enough here (MemAvailable ~106 MB after 30 min in round p9a) and keeps the compressed pool small.
+# The user can change it: System -> System -> zram size (or uci set system.@system[0].zram_size_mb=...).
+[ -n "$(uci -q get system.@system[0].zram_size_mb)" ] || { uci set system.@system[0].zram_size_mb='128'; uci commit system; }
+exit 0

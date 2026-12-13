@@ -1,0 +1,50 @@
+{
+	"luci-app-modem-diag": {
+		"description": "LuCI Modem pages: 5G info, bands, network mode, APN, cell lock, SMS, TTL, monitor, AT console",
+		"read": {
+			"ubus": {
+				"modem-diag": [
+					"info",
+					"status",
+					"bands_get",
+					"mode_get",
+					"apn_get",
+					"cell_get",
+					"sms_list",
+					"ttl_get",
+					"monitor_get",
+					"speedtest_get",
+					"aim",
+					"freq_get",
+					"finder_get"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"modem-diag": [
+					"exec",
+					"bands_set",
+					"bands_restore",
+					"mode_set",
+					"mode_restore",
+					"apn_set",
+					"apn_restore",
+					"cell_set",
+					"cell_clear",
+					"sms_send",
+					"sms_delete",
+					"ttl_set",
+					"monitor_set",
+					"monitor_test",
+					"speedtest_start",
+					"freq_set",
+					"freq_clear",
+					"finder_set",
+					"finder_run",
+					"finder_stop"
+				]
+			}
+		}
+	}
+}

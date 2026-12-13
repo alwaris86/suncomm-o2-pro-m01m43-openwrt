@@ -1,0 +1,11 @@
+# Hardware page (System -> Hardware in the web interface). Applied by /etc/init.d/suncomm-hw.
+config hw 'main'
+	# front lights: 'signal' = normal (5G/4G signal lights, logo on) | 'off' = all lights off (night mode)
+	option leds 'signal'
+	# 5G light is blue at this signal (RSRP, dBm) or better, else yellow. Stock Suncomm: -89
+	option rsrp_good '-105'
+	# LIGHT button on the back: 'logo' = toggles the 5G logo light | 'none' = does nothing
+	option light_button 'logo'
+	# Wi-Fi channel width (applied to the wireless settings when saved here)
+	option wifi24_width 'HE20'
+	option wifi5_width 'HE160'

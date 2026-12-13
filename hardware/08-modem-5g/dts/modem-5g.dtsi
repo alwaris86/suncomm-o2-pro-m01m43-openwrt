@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/* Suncomm O2 Pro (M01M43) - 5G modem Quectel RM520N-GL: PCIe1, USB 2.0 host, modem power GPIO 27.
+ * Part of hardware/00-board/dts/ipq5018-suncomm-o2.dts (included there; hardware/assemble.py flattens it for the build). */
+
+/* PCIe1 @0x80000000 (1 lane): Quectel RM520N-GL (17cb:0308 sub 17cb:5201), as XUNISON D50.
+ * Stock DT perst-gpio 18 (active low); D50 also uses wake GPIO 19. Driver: mhi-pci-generic + MBIM. */
+&pcie1_phy {
+	status = "okay";
+};
+
+&pcie1 {
+	status = "okay";
+	perst-gpios = <&tlmm 18 GPIO_ACTIVE_LOW>;
+	wake-gpios = <&tlmm 19 GPIO_ACTIVE_HIGH>;
+};
+
+/* Modem is also on USB 2.0 (2c7c:0801): host for the extra ports (ttyUSB0 DIAG, 1 NMEA, 2 AT, 3 AT), as on stock + D50.
+ * P7 (notes/openwrt-port/P7_USB_AT_PORT_PLAN.md): stock = USB 2.0 host only (M31 HS PHY on, USB3 uniphy off: its lanes
+ * serve PCIe), no VBUS/regulator entry (the M31 driver then uses a dummy supply). Without the three USB-2.0-only lines
+ * the controller waited for the disabled USB3 PHY: "8a00000.usb: deferred probe pending: ... failed to register DWC3 Core". */
+&usbphy0 {
+	status = "okay";
+};
+
+&usb {
+	status = "okay";
+	#address-cells = <1>;
+	#size-cells = <0>;
+	dr_mode = "host";
+
+	/* USB 2.0 only: no USB3 PHY, so clock the pipe from UTMI (same as ipq5018-exigo-hub-d50-5g.dts) */
+	phys = <&usbphy0>;
+	phy-names = "usb2-phy";
+	qcom,select-utmi-as-pipe-clk;
+
+	usb_port1: port@1 {
+		reg = <1>;
+		#trigger-source-cells = <0>;
+	};
+};
+
+&tlmm {
+	/* 5G modem (Quectel RM520N-GL) power enable = GPIO 27, active high.
+	 * Stock DT: pcie_sdx_gpio/sdx_power_gpio { pins = "gpio27"; output-high; } in the TLMM default pinctrl.
+	 * Stock U-Boot bootipq drives GPIO 27 LOW, stock Linux raises it again. Without this the modem stays
+	 * off: N4-auto run 5 (2026-11-30) showed "qcom-pcie 80000000.pcie: Device not found", no 17cb:0308. */
+	modem-power-hog {
+		gpio-hog;
+		gpios = <27 GPIO_ACTIVE_HIGH>;
+		output-high;
+		line-name = "modem-power";
+	};
+
+};

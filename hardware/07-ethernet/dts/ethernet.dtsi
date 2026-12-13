@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/* Suncomm O2 Pro (M01M43) - Ethernet: SoC MAC + uniphy, RTL8367S-VB switch (LAN1/LAN2), RTL8221B-VB-CG 2.5G WAN PHY.
+ * Part of hardware/00-board/dts/ipq5018-suncomm-o2.dts (included there; hardware/assemble.py flattens it for the build). */
+
+/* Ethernet (OpenWrt main / Linux 6.18 upstream stack, modelled on TP-Link Archer AX55 v1 = IPQ5018 + RTL8367S)
+ *   gmac1 -> uniphy0 PCS -> 2.5G HSGMII trunk -> RTL8367S CPU port 6
+ *   gmac0 / internal GE PHY (mdio0:7): no link ever seen on stock (eth0) -> assumed not bonded out, left disabled
+ *   (like AX55). mdio0 must stay enabled: the GE PHY reset also gates MDC/MDIO shared with mdio1 (AX55 note).
+ * Needs the rtl8365mb SGMII/HSGMII backports (main: 943-01/943-02) -> NOT available on 25.12. */
+&mdio0 {
+	status = "okay";
+};
+
+&uniphy0 {
+	status = "okay";
+	assigned-clocks = <&uniphy0 UNIPHY_CLK_REF>;
+	assigned-clock-rates = <UNIPHY_REFCLK_50MHZ>;
+};
+
+&gmac1 {
+	status = "okay";
+	phy-mode = "2500base-x";
+	nvmem-cells = <&macaddr_base 0>;
+	nvmem-cell-names = "mac-address";
+
+	fixed-link {
+		speed = <2500>;
+		full-duplex;
+	};
+};
+
+/* External MDIO (U-Boot ext_mdio_gpio 36/37) */
+&mdio1 {
+	status = "okay";
+	pinctrl-0 = <&mdio1_pins>;
+	pinctrl-names = "default";
+
+	/* Chip = RTL8367S-VB, FAMILY D (chip id 0x6642): stock rtl8367s_gsw.ko has only dal_rtl8367d_* code and
+	 * its probe accepts only 0x6642 (movw #0x6642 / cmp / else error). Mainline rtl8365mb rejects it ->
+	 * needs patches 950/951 (gusfm family-D, from kuncy7/openwrt-nss-edma; tested EX511 v2 at 1G SGMII).
+	 * Stock runs the CPU link forced 2500 (ess port@1 forced-speed 0x9c4). 2.5G on family D = first test;
+	 * fallback DTS: ipq5018-suncomm-o2.fallback-1g-sgmii.dts. uniphy 50 MHz = all 2500base-x boards in main.
+	 * Realtek RTL8367S (stock driver rtl8367s_gsw, swconfig "RTL8367SC"), MDIO address 29 (0x1d) as AX55.
+	 * Facts (TLMM registers read 2026-11-29 while the switch passes traffic): GPIO 39 = output HIGH (stock
+	 * "switch-reset-gpio" + mdio "phy-reset-gpio", legacy flag ignored) -> if wired, reset is ACTIVE-LOW;
+	 * GPIO 33 = input, reads high against internal pull-down (externally held high), not driven by stock.
+	 * AX55 found its OEM "39" not wired (real = 33), so wiring is proven only by a toggle test on the RAM boot:
+	 * PROVEN-LIVE 2026-11-30 (N4-auto run 6, E3b marker test, recon/ramtest2/run6/tar/n4/e3b_reset.txt):
+	 * pulsing GPIO 39 low clears the switch marker register = GPIO 39 is the switch reset; GPIO 33 is not.
+	 * Driver use of reset-gpios validated by N4-auto run 8. */
+	/* WAN socket PHY: RTL8221B-VB-CG at address 6 (stock init_gsw; read live in runs 9-14) */
+	wanphy: ethernet-phy@6 {
+		compatible = "ethernet-phy-id001c.c849";
+		reg = <6>;
+	};
+
+	switch@1d {
+		compatible = "realtek,rtl8365mb";
+		reg = <0x1d>;
+		/* Runs 18-22: this RTL8367S-VB hands frames to the CPU untagged at 2.5G HSGMII -> headerless CPU port
+		 * (patch 956, gusfm/kuncy7 948): DSA_TAG_PROTO_NONE, fabric switches lan1/lan2/wan, host on eth0. */
+		realtek,headerless-cpu-port;
+		reset-gpios = <&tlmm 39 GPIO_ACTIVE_LOW>;
+
+		/* internal user MDIO bus: required by the realtek DSA driver ("no MDIO bus node" otherwise) */
+		mdio {
+			compatible = "realtek,smi-mdio";
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			switchphy0: ethernet-phy@0 {
+				reg = <0>;
+			};
+
+			switchphy1: ethernet-phy@1 {
+				reg = <1>;
+			};
+		};
+
+		ports {
+			#address-cells = <1>;
+			#size-cells = <0>;
+
+			/* Sockets mapped by the owner's cable test 2026-11-29 (stock swconfig link watch):
+			 * back panel LAN2 = switch port 0, LAN1 = switch port 1. Ports 2-4 have no socket.
+			 * WAN socket = ext interface 1 (port 7, HSGMII 2.5G, SerDes 1), needs patch 953 (R9). */
+			port@0 {
+				reg = <0>;
+				label = "lan2";
+				phy-handle = <&switchphy0>;
+			};
+
+			port@1 {
+				reg = <1>;
+				label = "lan1";
+				phy-handle = <&switchphy1>;
+			};
+
+			/* Back-panel WAN socket. Stock forces EXT_PORT1 HSGMII 2500 full duplex
+			 * (init_gsw); the 2.5G PHY behind it (likely RTL8226B under the pad next to
+			 * crystal X2) is not managed by stock Linux DT either. First test = same as
+			 * stock: fixed-link 2500. Stock bridges this socket into the LAN (ASUS router). */
+			/* WAN: runs 13/14 showed the RTL8221B-VB-CG (mdio1 addr 6, ID 001c.c849) links 1000/full
+			 * with the ASUS but nothing reaches the switch while the PHY is unmanaged -> the Linux
+			 * realtek PHY driver manages it (SerDes option 2500BASEX = rate matching by pause,
+			 * in-band AN off); phylink gives the MAC 2500 + pause. */
+			port@7 {
+				reg = <7>;
+				label = "wan";
+				phy-mode = "2500base-x";
+				phy-handle = <&wanphy>;
+			};
+
+			port@6 {
+				reg = <6>;
+				label = "cpu";
+				ethernet = <&gmac1>;
+				phy-mode = "2500base-x";
+
+				fixed-link {
+					speed = <2500>;
+					full-duplex;
+				};
+			};
+		};
+	};
+};
+
+&tlmm {
+	mdio1_pins: mdio-state {
+		mdc-pins {
+			pins = "gpio36";
+			function = "mdc";
+			drive-strength = <8>;
+			bias-pull-up;
+		};
+
+		mdio-pins {
+			pins = "gpio37";
+			function = "mdio";
+			drive-strength = <8>;
+			bias-pull-up;
+		};
+	};
+
+};

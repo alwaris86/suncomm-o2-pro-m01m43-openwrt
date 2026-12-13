@@ -3,6 +3,30 @@
 All notable changes of the Suncomm O2 Pro → OpenWrt port. Dates are Malaysia time (UTC+8).
 Details and evidence: [docs/TIMELINE.md](docs/TIMELINE.md), [notes/findings.md](notes/findings.md).
 
+## [0.2.0] — 2026-12-13 — pre-release: OpenWrt in daily use (no flashable firmware yet)
+
+### Proven on the real router
+- **Installed and in daily use since 13 Dec 2026**: OpenWrt in one half of the NAND, Suncomm 3.4.2 kept in the other; U-Boot environment boot with automatic confirm after 5 minutes and automatic return to Suncomm after 3 failed starts or repeated data freezes (proven live).
+- **Qualcomm NSS network accelerator** (community NSS build): ~500 Mbit/s at ≤ 57 % CPU; 5G on a phone over Wi-Fi 469–585 Mbit/s (Suncomm: 425, same place and SIM).
+- WAN socket at 2.5 Gbit/s with a second router; IPv6 for every home device (SLAAC /64); CPU speed tuning up to 1296 MHz (1392 MHz freezes the chip).
+- Remote work over Tailscale only (autostart, memory-capped), compressed swap in RAM (zram).
+
+### New web pages (LuCI)
+- **Modem menu:** 5G info (bands in use, carrier aggregation table, modem firmware), Bands (all hardware bands, grouped 5G / 4G), Mode and APN, Cell lock, **5G frequency lock list** (Lock / Prefer / Off, up to 32 frequencies), **optional auto best-frequency finder** (Normal / Auto at a chosen hour; keeps a list only if ≥ 10 % faster than no lock), Antenna aim (RSRP / SINR / RSRQ cards in green / yellow / red, sound follows a chosen value), Monitor (watchdog, SMS / Telegram / ntfy alerts), speed test. Every modem change has a 3-minute automatic undo when the internet is lost.
+- Speed tuning, firmware switch (one click back to Suncomm), Tailscale, **Blocking categories** (ads, trackers, phishing, malware, fake news, gambling, adult, social, smart-TV, mining on/off).
+- Torrent-friendly IPv6 firewall rule (port 51413).
+
+### Packages and drivers
+- **Signed driver store online** (branch `driver-store`, one folder per kernel fingerprint; 1,164 kmods for the live kernel) — *System → Software* works without warnings.
+- Next image: Material and Footstrap themes.
+
+### Fixes
+- Windows "IPv6 internet" check no longer blocked by DNS rebind protection.
+- Download SQM (ingress shaping) stops all data on the NSS build: documented, never enable it.
+
+### Not done yet
+- Firmware images and one-click installer (v1.0.0-rc1), update rehearsal from OpenWrt's own *Flash firmware* page, move to an OpenWrt stable branch, LAN socket cable tests, 2.4 GHz speed.
+
 ## [0.1.0] — 2026-12-01 — research snapshot (no flashable firmware)
 
 ### Proven on the real router (OpenWrt started from RAM via the spare NAND slot, stock always restored)

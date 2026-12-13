@@ -1,3 +1,8 @@
 # Keep Linux line endings: shell scripts, patches and DTS break with CRLF
 * text=auto eol=lf
 *.bat text eol=crlf
+# private/ is saved in the PRIVATE repo only: `git archive` (used to make the public copy) leaves it out
+/private export-ignore
+/private/** export-ignore
+/toolkit export-ignore
+/toolkit/** export-ignore

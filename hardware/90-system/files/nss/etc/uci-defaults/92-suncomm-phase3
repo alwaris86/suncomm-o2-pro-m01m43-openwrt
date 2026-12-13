@@ -1,0 +1,26 @@
+#!/bin/sh
+# POWERUSER_PLAN phase 3 (2026-12-13). Runs once on the first start.
+
+# C2: monthly data total of the 5G link (vnstat2). The database lives on flash so the month survives restarts;
+# it is saved every 15 min (default 5; with 60 the page showed 0 for up to an hour, p12a) to spare the flash.
+if [ -f /etc/config/vnstat ]; then
+	uci -q del_list vnstat.@vnstat[0].interface='wwan0'
+	uci add_list vnstat.@vnstat[0].interface='wwan0'
+	uci commit vnstat
+	mkdir -p /etc/vnstat
+	sed -i -e 's|^;*DatabaseDir .*|DatabaseDir "/etc/vnstat"|' -e 's|^;*SaveInterval .*|SaveInterval 15|' /etc/vnstat.conf
+	grep -q '^/etc/vnstat/' /etc/sysupgrade.conf 2>/dev/null || echo '/etc/vnstat/' >> /etc/sysupgrade.conf
+fi
+
+# B3: policy routing and WireGuard are installed but OFF until the owner configures a VPN
+[ -x /etc/init.d/pbr ] && { uci -q set pbr.config.enabled='0'; uci commit pbr; /etc/init.d/pbr disable; }
+
+# E5: Wi-Fi schedule, OFF. Remove the "#" in System -> Scheduled Tasks to switch Wi-Fi off at night.
+grep -q 'suncomm Wi-Fi schedule' /etc/crontabs/root 2>/dev/null || cat >> /etc/crontabs/root <<'CRON'
+# suncomm Wi-Fi schedule (off): remove the # of both lines to switch Wi-Fi off 01:00-06:00
+#0 1 * * * /sbin/wifi down
+#0 6 * * * /sbin/wifi up
+CRON
+
+# E9: web terminal only on the home network (ttyd default '@lan'), with the normal router login
+exit 0

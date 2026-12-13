@@ -2,19 +2,19 @@
 <title>Suncomm O2 Pro to OpenWrt: status matrix (96% overall)</title>
 <rect width="900" height="1200" rx="12" fill="#0d1117"/>
 <text x="16" y="34" font-size="20" font-weight="bold" fill="#e6edf3">Suncomm O2 Pro → OpenWrt</text>
-<text x="16" y="54" font-size="12" fill="#8b949e">Hardware &amp; software status matrix · 117 parts in 10 blocks · 2026-12-02 (after N4-auto run 24b: WAN socket solved, headerless CPU port)</text>
+<text x="16" y="54" font-size="12" fill="#8b949e">Hardware &amp; software status matrix · 118 parts in 10 blocks · 2026-12-02 (after N4-auto run 24b: WAN socket solved, headerless CPU port)</text>
 <text x="884" y="44" text-anchor="end" font-size="34" font-weight="bold" fill="#3fb950">96%</text>
 <text x="884" y="60" text-anchor="end" font-size="11" fill="#8b949e">overall</text>
 <clipPath id="bar1"><rect x="16.0" y="70.0" width="868.0" height="10" rx="5.0"/></clipPath>
 <rect x="16.0" y="70.0" width="868.0" height="10" rx="5.0" fill="#21262d"/>
 <g clip-path="url(#bar1)">
-<rect x="16.0" y="70.0" width="808.6" height="10" fill="#2ea043"/>
-<rect x="824.6" y="70.0" width="29.7" height="10" fill="#d29922"/>
+<rect x="16.0" y="70.0" width="801.8" height="10" fill="#2ea043"/>
+<rect x="817.8" y="70.0" width="36.8" height="10" fill="#d29922"/>
 </g>
 <circle cx="21" cy="95" r="5" fill="#2ea043" stroke="#2ea043"/>
 <text x="31" y="99" font-size="11" fill="#e6edf3">109 solved / proven</text>
 <circle cx="172.62" cy="95" r="5" fill="#d29922" stroke="#d29922"/>
-<text x="182.62" y="99" font-size="11" fill="#e6edf3">4 partly done</text>
+<text x="182.62" y="99" font-size="11" fill="#e6edf3">5 partly done</text>
 <circle cx="287.06" cy="95" r="5" fill="#21262d" stroke="#6e7681"/>
 <text x="297.06" y="99" font-size="11" fill="#e6edf3">4 open</text>
 <circle cx="363.22" cy="95" r="5" fill="#f85149" stroke="#f85149"/>
@@ -136,14 +136,14 @@
 <g><title>Host traffic (956): solved / proven (PROVEN-LIVE). RTL8367S-VB delivers frames to the CPU without the Realtek tag at 2.5G (runs 18-22, all ports). Patch 956 (gusfm/kuncy7 948, headerless CPU port) + kmod-dsa-notag: fabric switches LAN1/LAN2/WAN, host on eth0 (run 24b) [notes/openwrt-port/patches-wan/956-net-dsa-realtek-rtl8365mb-headerless-cpu-port.patch]</title><rect x="28.0" y="618.0" width="119.2" height="22" rx="5" fill="#238636" stroke="#2ea043"/><text x="87.6" y="633.0" text-anchor="middle" fill="#ffffff" font-size="11">Host traffic (956)</text></g>
 <rect x="457.0" y="556.0" width="427.0" height="152.0" rx="10" fill="#161b22" stroke="#30363d"/>
 <text x="469.0" y="580.0" font-size="15" font-weight="bold" fill="#e6edf3">5G modem</text>
-<text x="872.0" y="581.0" text-anchor="end" font-size="16" font-weight="bold" fill="#3fb950">99%</text>
+<text x="872.0" y="581.0" text-anchor="end" font-size="16" font-weight="bold" fill="#3fb950">98%</text>
 <text x="469.0" y="597.0" font-size="11" fill="#8b949e">Quectel RM520N-GL on PCIe</text>
-<text x="872.0" y="597.0" text-anchor="end" font-size="11" fill="#8b949e">9/10 solved</text>
+<text x="872.0" y="597.0" text-anchor="end" font-size="11" fill="#8b949e">9/11 solved</text>
 <clipPath id="bar7"><rect x="469.0" y="604.0" width="403.0" height="6" rx="3.0"/></clipPath>
 <rect x="469.0" y="604.0" width="403.0" height="6" rx="3.0" fill="#21262d"/>
 <g clip-path="url(#bar7)">
-<rect x="469.0" y="604.0" width="362.7" height="6" fill="#2ea043"/>
-<rect x="831.7" y="604.0" width="40.3" height="6" fill="#d29922"/>
+<rect x="469.0" y="604.0" width="329.7" height="6" fill="#2ea043"/>
+<rect x="798.7" y="604.0" width="73.3" height="6" fill="#d29922"/>
 </g>
 <g><title>PCIe Gen2 x1: solved / proven (PROVEN-LIVE). 17cb:0308 sub 17cb:5201 on stock; OpenWrt run 6: PCIe link up, 0001:01:00.0 17cb:0308 [recon/ramtest2/run6/tar/n4/e6_modem.txt]</title><rect x="469.0" y="618.0" width="91.9" height="22" rx="5" fill="#238636" stroke="#2ea043"/><text x="515.0" y="633.0" text-anchor="middle" fill="#ffffff" font-size="11">PCIe Gen2 x1</text></g>
 <g><title>Power GPIO 27: solved / proven (PROVEN-LIVE). Finding 3 (run 5): modem unpowered. Fix: GPIO 27 high (DTS hog + one-shot env) -&gt; run 6 modem on PCIe [recon/ramtest2/run6/tar/n4/e6_modem.txt]</title><rect x="566.9" y="618.0" width="103.5" height="22" rx="5" fill="#238636" stroke="#2ea043"/><text x="618.6" y="633.0" text-anchor="middle" fill="#ffffff" font-size="11">Power GPIO 27</text></g>
@@ -154,7 +154,8 @@
 <g><title>APN yes: solved / proven (PROVEN-LIVE). Run 6: simple-connect with APN yes OK (bearer IPv4 + IPv6) [recon/ramtest2/run6/tar/n4/run6_summary.txt]</title><rect x="675.2" y="646.0" width="65.1" height="22" rx="5" fill="#238636" stroke="#2ea043"/><text x="707.8" y="661.0" text-anchor="middle" fill="#ffffff" font-size="11">APN yes</text></g>
 <g><title>IPv6 /64: partly done (PROVEN-LIVE). Runs 9-9c: carrier /64 published by proto modemmanager, on br-lan (method 1), clients get prefix + default route by RA, HL 64 forwarded; a real phone check of the client address is left (netns harness quirk) [recon/ramtest2/run9c/tar/n4/r9_client.txt]</title><rect x="746.3" y="646.0" width="64.8" height="22" rx="5" fill="#bb8009" stroke="#d29922"/><text x="778.7" y="661.0" text-anchor="middle" fill="#0d1117" font-size="11">IPv6 /64</text></g>
 <g><title>TTL/HL 64: solved / proven (PROVEN-LIVE). Runs 9/9c: forwarded LAN-client TCP leaves wwan0 with TTL 64 (IPv4) and hop limit 64 (IPv6) although the client sent 100; ICMP excluded like stock [recon/ramtest2/run9c/tar/n4/r9_client.txt]</title><rect x="469.0" y="674.0" width="79.4" height="22" rx="5" fill="#238636" stroke="#2ea043"/><text x="508.7" y="689.0" text-anchor="middle" fill="#ffffff" font-size="11">TTL/HL 64</text></g>
-<g><title>AT + DIAG ports: solved / proven (PROVEN-LIVE). AT on ttyUSB2, DIAG on ttyUSB0 (QCSuper) on stock [recon/suncomm_recon_20261128_221106/extra/diag2_qcsuper.txt]</title><rect x="554.4" y="674.0" width="110.4" height="22" rx="5" fill="#238636" stroke="#2ea043"/><text x="609.5" y="689.0" text-anchor="middle" fill="#ffffff" font-size="11">AT + DIAG ports</text></g>
+<g><title>AT + DIAG ports: solved / proven (PROVEN-LIVE). AT on ttyUSB2, DIAG on ttyUSB0 (QCSuper) on stock; OpenWrt final image: ttyUSB0-3 too, AT on ttyUSB2 (P7, rounds p8a-p8e) [recon/suncomm_recon_20261128_221106/extra/diag2_qcsuper.txt]</title><rect x="554.4" y="674.0" width="110.4" height="22" rx="5" fill="#238636" stroke="#2ea043"/><text x="609.5" y="689.0" text-anchor="middle" fill="#ffffff" font-size="11">AT + DIAG ports</text></g>
+<g><title>LuCI Modem pages: partly done (PROVEN-LIVE). Final image 2026-12-12 (rounds p8d/p8e): 5G info, band/cell lock reads, SMS list, TTL, AT console proven live; applying band/cell lock and SMS send not tested yet (owner at home) [notes/openwrt-port/P7_USB_AT_PORT_PLAN.md]</title><rect x="670.7" y="674.0" width="126.7" height="22" rx="5" fill="#bb8009" stroke="#d29922"/><text x="734.1" y="689.0" text-anchor="middle" fill="#0d1117" font-size="11">LuCI Modem pages</text></g>
 <rect x="16.0" y="666.0" width="427.0" height="152.0" rx="10" fill="#161b22" stroke="#30363d"/>
 <text x="28.0" y="690.0" font-size="15" font-weight="bold" fill="#e6edf3">Wi-Fi</text>
 <text x="431.0" y="691.0" text-anchor="end" font-size="16" font-weight="bold" fill="#3fb950">94%</text>
@@ -245,5 +246,5 @@
 <g><rect x="220.4" y="1150.0" width="43.3" height="22" rx="5" fill="#161b22" stroke="#6e7681" stroke-dasharray="3 2"/><text x="242.1" y="1165.0" text-anchor="middle" fill="#c9d1d9" font-size="11">open</text></g>
 <g><rect x="271.7" y="1150.0" width="106.6" height="22" rx="5" fill="#b62324" stroke="#f85149"/><text x="325.0" y="1165.0" text-anchor="middle" fill="#ffffff" font-size="11">blocked / failed</text></g>
 <text x="884" y="1165.0" text-anchor="end" font-size="10" fill="#8b949e">box % = mean part progress · overall = mean of boxes</text>
-<text x="16" y="1192.0" font-size="10" fill="#8b949e">Green on hardware parts needs PROVEN-LIVE evidence; software-only parts may be green with PROVEN-OFFLINE. Data: notes/status_matrix.json · generated 2026-12-10</text>
+<text x="16" y="1192.0" font-size="10" fill="#8b949e">Green on hardware parts needs PROVEN-LIVE evidence; software-only parts may be green with PROVEN-OFFLINE. Data: notes/status_matrix.json · generated 2026-12-13</text>
 </svg>

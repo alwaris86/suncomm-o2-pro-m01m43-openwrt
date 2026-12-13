@@ -1,4 +1,4 @@
-# Timeline — 2026-11-28 → 2026-11-30
+# Timeline — 2026-11-28 → 2026-12-12
 
 Plain English: this is the diary of the project, day by day. Each line says what happened and where the
 proof is. Times are Malaysia time (+08:00). "~" means the time is approximate (taken from a log entry such
@@ -128,3 +128,17 @@ times above use the corrected values.
 | 10:50–11:12 | C10 rehearsal prepared + verified (return script 13/13 incl. 1.5.2 BusyBox, U-Boot dead-man 8/8, live check PASS) | C10_REHEARSAL_PLAN.md |
 | 11:13–11:35 | **C10 PASS** (the owner: "Run now, nobody home"): 3.4.2 → 1.5.2 (slot A) → 3.4.2 by itself; mtd0–15 = backup; N5 again | ROUTER_OUTPUT_LOG §C10 |
 | next | ModemManager 5G-only read check; cable + button tests (the owner, on hold) | unfinished_jobs.md T8, T1, T3, T4 |
+
+## 2026-12-02 → 2026-12-10 — speed work, NSS builds, public build
+Day-by-day detail for these days is in `notes/AUTOPILOT.md` (Log), `notes/unfinished_jobs.md` and `git log`.
+
+## Thursday 2026-12-11 → Friday 2026-12-12 — free AT port + Modem menu, final image
+| Time | What happened | Evidence |
+|---|---|---|
+| 12-11 23:13–23:25 | **Round p8a**: P7 proven — modem USB ports ttyUSB0–3 next to PCIe, AT on ttyUSB2, one ModemManager modem, data OK; LuCI back-end lock bug found (BusyBox `flock` has no `-w`) | `recon/p8a/`, `notes/openwrt-port/P7_USB_AT_PORT_PLAN.md` |
+| 12-11 23:27–23:38 | **Round p8b**: fixed back end run from RAM on the real modem — PASS | `recon/p8b/` |
+| 12-12 ~00:30 | Modem menu built (5G info, Band lock, Cell lock, SMS, TTL, AT console); PC tests with a simulated modem | commit `545f98b` |
+| 12-12 02:01–02:12 | **Round p8d**: final image, all reads + TTL save proven live; real modem replies checked against the pages | `recon/p8d/`, commit `1cc336c` |
+| 12-12 04:02–04:14 | **Round p8e**: rebuild with display fixes = **final image** (sha256 `222cfe65…`) — PASS | `recon/p8e/`, commit `08e3f85` |
+| 12-12 | Toolkit: `o2 at` / `o2 modem` use ttyUSB2 on the final image (shared lock with the Modem pages); `o2 webui` shows the Modem menu back end | `toolkit/` |
+| next | With the owner at home: apply band lock + restore, cell lock + 3-min auto-unlock, SMS send/delete | `notes/unfinished_jobs.md` |

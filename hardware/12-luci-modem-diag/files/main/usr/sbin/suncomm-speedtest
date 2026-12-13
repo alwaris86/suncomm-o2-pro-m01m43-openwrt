@@ -1,0 +1,32 @@
+#!/bin/sh
+# suncomm-speedtest (POWERUSER_PLAN D3, phase 3, 2026-12-13): small download/upload test against Cloudflare's speed
+# endpoint with curl (no Ookla/librespeed binary). Uses mobile data: up to about 125 MB per run (100 down, 25 up).
+#   suncomm-speedtest        run now, result in /tmp/modemmon/speedtest.txt (one run at a time)
+OUT=/tmp/modemmon/speedtest.txt
+mkdir -p /tmp/modemmon
+exec 8>/var/lock/suncomm-speedtest.lock
+flock -n 8 || { echo "a speed test is already running"; exit 1; }
+echo "state=running" > "$OUT"
+echo "started=$(date +%s)" >> "$OUT"
+ping=$(ping -c 5 -W 2 speed.cloudflare.com 2>/dev/null | sed -n 's/.*= [0-9.]*\/\([0-9.]*\)\/.*/\1/p')
+# download: Cloudflare refuses 100 MB or more per request (403, p12a), so fetch up to 4 pieces of 25 MB within 10 s
+# and divide all bytes by all transfer time (at most ~100 MB of mobile data)
+db=0; dt=0; end=$(( $(date +%s) + 10 )); n=0
+while [ $n -lt 4 ] && [ "$(date +%s)" -lt $end ]; do
+	set -- $(curl -s -o /dev/null --max-time 10 -w '%{http_code} %{size_download} %{time_total}' 'https://speed.cloudflare.com/__down?bytes=25000000' 2>/dev/null)
+	[ "$1" = 200 ] && [ "${2:-0}" -gt 0 ] || break
+	db=$((db + $2)); dt=$(awk -v a="$dt" -v b="$3" 'BEGIN { print a + b }'); n=$((n + 1))
+done
+dl=$(awk -v b="$db" -v t="$dt" 'BEGIN { if (t > 0) printf "%.0f", b / t; else print 0 }')
+# upload: 25 MB of zeros, up to 10 s
+ul=$(head -c 25000000 /dev/zero | curl -s -o /dev/null --max-time 10 -w '%{speed_upload}' --data-binary @- 'https://speed.cloudflare.com/__up' 2>/dev/null)
+mbit() { awk -v b="${1:-0}" 'BEGIN { printf "%.1f", b * 8 / 1000000 }'; }
+{
+	echo "state=done"
+	echo "time=$(date +%s)"
+	echo "ping_ms=${ping:--}"
+	echo "down_mbit=$(mbit "$dl")"
+	echo "up_mbit=$(mbit "$ul")"
+} > "$OUT"
+logger -t suncomm-speedtest "down $(mbit "$dl") Mbit/s, up $(mbit "$ul") Mbit/s, ping ${ping:--} ms"
+cat "$OUT"

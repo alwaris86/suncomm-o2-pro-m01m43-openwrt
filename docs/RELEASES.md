@@ -2,7 +2,7 @@
 
 How this project publishes firmware. It follows the way official OpenWrt does it, so it behaves like any other OpenWrt router.
 
-> **Status:** no public release yet. The first one is a release candidate (`v1.0.0-rc1`). It follows after the final home test and the update rehearsal (checklist F7).
+> **Status:** pre-release **v0.2.0** (2026-12-13) = source, patches, tools and docs, **no firmware images**. The first firmware release is a release candidate (`v1.0.0-rc1`). It follows after the update rehearsal (checklist F7) and the move to an OpenWrt stable branch.
 
 ## What a release contains
 

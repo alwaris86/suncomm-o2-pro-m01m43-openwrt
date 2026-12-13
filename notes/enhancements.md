@@ -93,7 +93,7 @@ Each item: what we found (evidence) → what to do on OpenWrt → whether it cou
 | P10 | Prefer the router's own view for complete lists (e.g. `netstat` for all 65 535 ports in seconds) and use outside scans only as a short cross-check | full Nmap needs ~60 min because of the 25/s SYN limit |
 | P11 | Check disk space before big Docker jobs (`docker system df`, C: free); keep Docker data on F: | Docker vhdx 31.5 GB on C:, C: 31 GB free (2026-11-29) |
 | P12 | Run long containers detached (`docker run -d --name …`) and watch with `docker wait`, so a closed client session cannot kill the job | 2026-11-29 09:04: chunked Nmap died with `context canceled` from the client while the engine was fine |
-| P13 | Never prune Docker volumes/cache without listing them for the owner first | her own project container `zakat-app-web` exists on this Docker |
+| P13 | Never prune Docker volumes/cache without listing them for the owner first | her own project container `(unrelated app)` exists on this Docker |
 | P14 | Don't run SSH-heavy jobs while the full Nmap scan runs (it uses 18 of the 25 new connections/s); `suncomm_run.py` retries 3× | CPU sampler failed to connect during the scan |
 | P6 | Optional: raise Docker memory (WSL `.wslconfig`) or close other apps before heavy scans | only 1 GB PC RAM free during scans |
 - DTS tidy (from S1 dt-schema check, cosmetic): rename LED nodes to led-*, keys to button-*, drop nand-bus-width on spi-nand; re-run notes/tools/docker/dtschema_check.sh. Check signal-leds names stay blue:wan-5 etc.
@@ -152,3 +152,83 @@ Order of work: T14 (speed fix) → E-BANDTEST (S1/S5/S8 profiles) → SQM (S10) 
 - Problem: Bandwidth Monitor (nlbwmon) reads conntrack byte counters; NSS/ECM offload moves the data without updating them (check (b): whole conntrack table 11.8 KB after MB-sized downloads). Removed from the NSS image (option A) until this is solved.
 - Idea B: read per-connection/per-host byte counts from NSS/ECM (debugfs ecm_db / ecm_state, nss stats, or ECM's own conntrack-sync option if the fork has one) and show them per device (small LuCI page, or feed them back into nlbwmon). Research first: which counters the fork exposes, whether ECM can sync stats into conntrack (QSDK has such an option), cost in CPU.
 - Status: open, later (after the final image / real install).
+
+## E-STOCKPARITY: LuCI pages like the stock web UI (the owner, 2026-12-11: "put all these in future plan")
+Goal: the stock Suncomm modem features in the OpenWrt LuCI, one small page at a time. Each page is built, then tested with the
+usual spare-slot loop (build → spare slot → restart → test from PC → back). The IMEI stays display-only (see E-PARITY-IMEI).
+Already in the build: APN / PIN / allowed modes (`luci-proto-modemmanager`), IMEI + signal read-only (Status box
+`15_suncomm_modem.js`). Stock reference for every page: `o2 suncomm-webui --page <name>` (field-by-field table).
+
+| ID | Stock page | LuCI plan | How (back end) | Notes | Status |
+|---|---|---|---|---|---|
+| P1 | 5G info / Status | Modem → 5G info: serving cell (SA / LTE / NSA), band, CA (PCC/SCC), RSRP/RSRQ/SINR, MCC/MNC, cell ID, temperatures, refresh 15 s | rpcd `modem-diag status`: `AT+QENG="servingcell"`, `AT+QCAINFO`, `AT+QNWINFO`, `AT+QTEMP` on `ttyUSB2` | Field names from Quectel docs; checked against real replies in round p8d | PROVEN-LIVE 2026-12-12 (round p8d: real replies parsed) |
+| P2 | Lock Band | Modem → Band lock: tick boxes for 4G / 5G NSA / 5G SA (only bands the modem supports), "Tick all", "Restore original" | `AT+QNWPREFCFG="lte_band"/"nsa_nr5g_band"/"nr5g_band"`; supported list from `"ue_capability_band"`; original saved to `/etc/suncomm/bands.orig` on the first change | Stored in the modem. Router test reads only (no band change while the owner is away) | READ PROVEN-LIVE (p8d); apply/restore = test with owner |
+| P3 | Lock Community | Modem → Cell lock: form filled with the current cell, lock 4G (EARFCN+PCI) or 5G SA (ARFCN+PCI+SCS+band), unlock buttons | `AT+QNWLOCK="common/4g"` / `"common/5g"`; safety net: lock removed automatically if no internet 3 min later | Router test reads only | READ PROVEN-LIVE (p8d); lock/unlock = test with owner |
+| P4 | SMS | Modem → SMS: list (newest first), delete, send (640 characters max) | ModemManager `mmcli --messaging-list-sms/-create-sms/--send/--messaging-delete-sms` | No AT needed; router test lists only (count, no text shown) | LIST PROVEN-LIVE (p8d); send/delete = test with owner |
+| P5 | TTL Config | Modem → TTL: on/off + value (default on, 64) | rewrites `/etc/nftables.d/10-suncomm-ttl.nft` (wwan* + qmapmux*, IPv4 TTL + IPv6 hop limit), `fw4 reload`, old file back on failure | TTL 64 was already always on (operator tethering check, DR11c); the page makes it visible/changeable | PROVEN-LIVE (p8d: read + save same value) |
+| P6 | AT Cmd | Modem → AT console: presets, free text, output box | rpcd `modem-diag exec` → `ttyUSB2` via microcom; filtered (AT prefix, no shell characters/line breaks, IMEI write refused) | | DONE: real-modem test PASS 2026-12-11 (rounds p8a/p8b) |
+| P7 | (enabler) | Second AT port independent of ModemManager | USB 2.0-only modem link in the DTS → `ttyUSB0-3`; `qmi_wwan` not loaded; ModemManager ignores the USB side | Design + results: `notes/openwrt-port/P7_USB_AT_PORT_PLAN.md` | DONE: PROVEN-LIVE 2026-12-11 (round p8a) |
+| P8 | Network Mode / SIM Selection / Traffic statistics | Covered by packages already in the image: network mode = `luci-proto-modemmanager` allowed/preferred modes; traffic = `luci-app-nlbwmon` (+ `luci-app-statistics`); SIM selection: one SIM slot, PIN in `luci-proto-modemmanager` | — | Nothing extra to build | CHECKED 2026-12-12: covered |
+
+Status 2026-12-12: all pages built (hardware/12-luci-modem-diag, menu "Modem"); P6/P7 proven on the router, P1–P5 proven on the router in round p8d (reads + TTL save; band/cell lock apply and SMS send wait for the owner). Toolkit done 2026-12-12: `o2 at` and `o2 modem` use `ttyUSB2` on the final image (shared lock with the Modem pages), no ModemManager debug mode needed.
+
+---
+
+## E-POWERUSER: power-user features (the owner, 2026-12-12)
+
+Grouped by theme. All are PC-only design for now — no router changes until each is built and tested with the spare-slot method.
+
+**Compatibility plan (RAM / flash / NSS check, verdict per item, order of work): [`notes/openwrt-port/POWERUSER_PLAN.md`](openwrt-port/POWERUSER_PLAN.md).** Short version: RAM is the limit (415 MiB usable, ~105 MiB free after boot). B1 encrypted DNS and B4 SQM are already in the image; A4, D6, D7 do not apply to this router; A1's GPIO step is not recommended; new first steps E1 (Tailscale memory cap) and E2 (zram) free RAM before anything is added. **Owner decisions 2026-12-12:** GO for B2 464xlat, D5 DDNS (IPv6 record, no open ports) and D4 SMS forwarding; push alerts (C1/D1) removed; E3 adblock list = next time; E4 guest Wi-Fi undecided. All items not mentioned by the owner go ahead in the safe form (final list: POWERUSER_PLAN.md §5).
+
+### Group A — Cellular & Carrier Independence
+
+| ID | Feature | Why | How (OpenWrt) | Priority | Status |
+|---|---|---|---|---|---|
+| A1 | **Modem Watchdog & Auto-Recovery** | 5G modems enter a "zombie state" (signal shows, IP assigned, zero packets pass) or drop off the bus under heat/load | Background script pings 1.1.1.1 + 8.8.8.8 over `wwan0` every 60 s. After 3 min of total failure: (1) `ifup wwan`, (2) `AT+CFUN=1,1`, (3) toggle modem power GPIO 27 via sysfs (cold-reboot modem only, not the whole router). `watchcat` (already in image) handles step 1; steps 2–3 need a small extra script | High — zombie state seen on 5G SA | OPEN |
+| A2 | **Custom APN & PDP Manager** | Switching Malaysian SIMs (CelcomDigi, Maxis, Unifi, U Mobile, Yes 5G) can fail if the modem holds a previous carrier's `AT+CGDCONT` profile or needs specific IPv4v6 / CHAP/PAP settings | LuCI page to inspect and edit PDP profiles (`AT+CGDCONT`, `AT+QICSGP`) with quick presets for local carriers. Back end: `modem-diag exec` on `ttyUSB2` | High — multi-SIM households | OPEN |
+| A3 | **Network Mode Selector** (Auto / 5G SA / 5G NSA / LTE only) | NSA anchors onto a congested 4G band; 5G SA-only or LTE-only stabilises latency for gaming/calls | Add a toggle to the Band Lock page (or a separate "Mode" tab): `AT+QNWPREFCFG="mode_pref"` / `"nr5g_disable_mode"`. Same `modem-diag exec` back end. Persist the setting (modem stores it) | Medium | OPEN |
+| A4 | **SIM Slot Switcher** | Avoids physically reaching the router when it is window-mounted or outdoors | `AT+QUIMSLOT=1` / `2` from a LuCI button. Needs a modem reset after switching (detached `AT+CFUN=1,1`). One-SIM routers: button is hidden if `AT+QUIMSLOT?` returns only slot 1 | Low — this model appears to have one slot; check PCB | OPEN |
+
+### Group B — Traffic, Privacy & ISP Bypass
+
+| ID | Feature | Why | How (OpenWrt) | Priority | Status |
+|---|---|---|---|---|---|
+| B1 | **DNS Leak Protection + Encrypted DNS** (DoH/DoT) | Malaysian ISPs hijack plain port-53 for caching/blocklists | `https-dns-proxy` (already in features.config) + `fw4` rule intercepting rogue port-53 from LAN. Add a LuCI toggle: DoH provider (Cloudflare 1.1.1.1 / Quad9 / AdGuard) + "intercept port 53" nft rule | High — everyday privacy | OPEN |
+| B2 | **464XLAT (clatd)** | Some 5G networks issue native IPv6-only; 464XLAT lets IPv4-only LAN devices (older CCTV apps, game servers) reach the internet | Add `clatd` to the image; enable when carrier issues no IPv4 prefix. Only needed if the carrier goes IPv6-only (not seen yet on this SIM, but Yes 5G / DNB wholesale may change) | Medium — future-proof | OPEN |
+| B3 | **Policy-Based Routing (pbr) + Tailscale** | Route specific LAN devices (TV box, work laptop) through Tailscale / WireGuard while keeping other traffic at full NSS speed | `pbr` package + nft marks; Tailscale already autostarts. Per-MAC or per-IP routing table. No NSS offload for tunnelled traffic — only for the bypass traffic | Medium — Tailscale already in place | OPEN |
+| B4 | **SQM QoS** (Cake / FQ_Codel, cellular bufferbloat) | 5G speeds swing 50–600 Mbit/s, causing massive ping spikes during downloads | `sqm-scripts` + `kmod-sched-cake` (already in features.config). Set download/upload to ~85–90 % of measured speed on `wwan0`. Note: no Qualcomm NSS hardware offload for cake; CPU cost at 200 Mbit/s is moderate on 2× A53 | High — already planned (features.config) | OPEN (in image; needs tuning after real install) |
+
+### Group C — Hardware & Thermal Self-Protection
+
+| ID | Feature | Why | How (OpenWrt) | Priority | Status |
+|---|---|---|---|---|---|
+| C1 | **Thermal Monitor & Alert** | IPQ5018 SoC + RM520N-GL modem routinely hits 65–80 °C under sustained 5G CA; no active cooling alert | Poll `/sys/class/thermal/thermal_zone*/temp` (SoC zones) + `AT+QTEMP` (modem) every 30 s. If modem > 80 °C: log + optional webhook/Telegram alert. LuCI: live graph (collectd thermal plugin already in image + modem temp via `modem-diag status`) | Medium | OPEN |
+| C2 | **Data Quota & Usage Tracker** (nlbwmon / vnstat2) | Track monthly/daily cellular data per LAN client so quota caps are visible | `nlbwmon` already in features.config. Known issue: NSS/ECM offload bypasses conntrack, so per-host byte counts may be zero (see E-NSSUSAGE). Option: read NSS ECM debugfs counters, or disable ECM for a specific interface and accept lower speed for tracked traffic | Medium — blocked by E-NSSUSAGE | OPEN |
+
+### Additional suggestions (not in the paste — added 2026-12-12)
+
+| ID | Feature | Why | Notes |
+|---|---|---|---|
+| D1 | **Signal quality push notification** | RSRP drops below −110 dBm or SINR below 5 dB → router sends a Telegram/ntfy message so you know without opening LuCI | Build on `signal_logger.py` already on the PC; move a lightweight version to the router; uses the same `AT+QENG` data already polled by P1 |
+| D2 | **Carrier Aggregation auto-reporter** | Log every CA SCell add/remove event (from `AT+QCAINFO` changes) with timestamp and bands → shows when the carrier upgrades/degrades the air interface | Poll `modem-diag status` every 30 s; diff the `cainfo` field; write to a rotating log under `/tmp`; one-line summary in LuCI P1 |
+| D3 | **Speed test widget** (iperf3 or Librespeed) | Measure real throughput from the router itself, not through a client, to separate radio speed from Wi-Fi/LAN bottleneck | `iperf3` already loadable via Alpine toolbox; a small LuCI button could run it against a local iperf3 server and display results |
+| D4 | **Remote SMS / notification gateway** | Forward incoming SMS to Telegram or email so the router can receive carrier alerts and 2FA codes without a phone in the same room | ModemManager already handles SMS (P4); a small procd service watches `mmcli --messaging-list-sms`, forwards new messages, then deletes them |
+| D5 | **Dynamic DNS (ddns-scripts)** | 5G CGNAT means no fixed IP, but Tailscale handles remote access already. DDNS is useful only if you want a named entry for the LAN-side IP or if Tailscale is ever disabled | `ddns-scripts` + `luci-app-ddns` are small; configure for Cloudflare / Duck DNS |
+| D6 | **WPA3 / 802.11r Fast Roaming** | For a future second access point (or a mesh node); WPA3-SAE is already enabled on current builds; 802.11r reduces handoff time | Already in the kernel; needs `option ieee80211r 1` + mobility domain in UCI — zero extra packages |
+| D7 | **UPS / power-fail detection via USB** | If a UPS or power bank is attached to a USB port, detect VBUS drop and gracefully shut down or alert before the router loses power | `kmod-usb-acm` or GPIO; depends on UPS model; low priority |
+
+
+- 2026-12-12 (p9a): LuCI Modem pages — on "AT port busy" (boot-time jobs hold the AT lock for ~2 min after start) retry 3× with 5 s pause before showing an error; `info` timed out at the same moment.
+- 2026-12-13 (p10a): Tailscale RAM on OpenWrt is mostly the binary (~40 MB RSS with GOMEMLIMIT): try a smaller tailscaled (build tags ts_omit_*, or the 'tailscale' combined small build) and measure; and E3 adblock list trim (dnsmasq 26.8 MB) gives the biggest saving.
+
+## Owner requests 2026-12-13
+- **Software page check (next round):** open System → Software on the test image: does "Update lists" reach the feeds, and can a small userspace app be installed and removed (kmods may not match the custom NSS kernel)? Report result.
+- **Adblock by category (planned):** simple Suncomm page with on/off switches per category (Ads, Trackers, Malware, Adult, Gambling, Social media), each mapped to adblock source lists; switching on downloads that list, switching off removes it (adblock reload); show blocked-domain count and dnsmasq memory. Default proposal: Ads + Trackers + Malware only (E3 memory saving).
+- **E3 research 2026-12-13 (PC measurement, dnsmasq 2.90 from openwrt/rootfs x86-64 24.10, VmRSS after load):** memory ≈ 75–80 bytes per blocked domain with `local=/d/` or `server=/d/` (same); `addn-hosts` format is WORSE (+50–65 %). Empty dnsmasq 1.0 MB.
+  - HaGeZi pro 233 628 → 18.7 MB (hosts 30.7) · light 90 831 → 8.0 MB · gambling.medium 103 412 → 8.7 MB · pro+gambling.medium+nsfw+social (449 814) → 34.5 MB.
+  - HaGeZi sizes (2026-12-13): light 91k, multi 175k, pro 234k, tif.mini 126k, gambling.mini 65k, gambling.medium 103k, gambling full 701k (~55 MB: impossible locally), nsfw 106k, social 8k.
+  - Format tricks do not help; the levers are (1) fewer/smarter lists, (2) move big categories to a filtering DNS in the cloud (0 MB on router), e.g. Control D free p0–p3 (malware / +ads / +social) + Family, AdGuard DNS, Cloudflare 1.1.1.3, NextDNS (all categories incl. gambling, free 300k queries/month, then unfiltered).
+  - Proposal: hybrid = cloud DNS for ads/trackers/malware via https-dns-proxy + local adblock only for categories the cloud does not cover (gambling.medium ~8.7 MB, optional nsfw/social) → ~9–20 MB instead of ~27 MB, with more categories.
+- **MESH button as system switch (owner 2026-12-13, after confirming stock web UI has no slot switch: only "Firmware Update"; /lib/upgrade/platform.sh flips BOOTCONFIG during a stock upgrade):** proposal — on OpenWrt, hold MESH ≥10 s = `suncomm-switch stock` (short press stays modem restart); on stock, a hold could arm env_install_v2 (needs a script added to stock /etc/rc.button = stock change, owner approval first).
+- **Blocking categories page BUILT 2026-12-13** (Services -> Blocking categories; rpcd `suncomm-adblock`): 10 switches (Ads, Trackers, Phishing, Malware & scams, Fake shops, Gambling, Adult, Social media, Smart TV tracking, Crypto mining) mapped to adblock feeds / HaGeZi categories (`adb_hag_feed`); feeds chosen on the normal Adblock page are kept; adding lists refused below 40 MB free. PC test 21/21. Owner: "on/off for now"; the cloud-DNS options (A hybrid / B NextDNS / C local only) stay as suggestions above.
+- **Stock web UI switch button (owner asked 2026-12-13):** the stock page is a compiled Vue app (/www/js/chunk-*.js); editing it is fragile. Proposal: a small extra page on the stock web server (e.g. /switch.html + CGI) with "Start OpenWrt", protected by the stock admin login, doing the same guarded env_install_v2 write + reboot; plus MESH hold on stock. Needs the router on stock to install + owner approval (stock change).

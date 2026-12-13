@@ -1,0 +1,12 @@
+{
+	"luci-app-suncomm-hw": {
+		"description": "Suncomm O2 hardware page",
+		"read": {
+			"uci": [ "suncomm-hw" ],
+			"file": { "/usr/sbin/suncomm-hw": [ "exec" ] }
+		},
+		"write": {
+			"uci": [ "suncomm-hw" ]
+		}
+	}
+}

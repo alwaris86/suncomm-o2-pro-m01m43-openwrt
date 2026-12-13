@@ -131,7 +131,10 @@ Your Suncomm firmware stays untouched in the other slot during all of this.
 
 ## Part 6 — First start (10 minutes)
 
-1. Wait about **3 minutes** after the restart. The Wi-Fi comes back; the release notes say which Wi-Fi name and password to use.
+1. Wait about **3 minutes** after the restart. The Wi-Fi comes back with **the same name and password as on Suncomm**
+   (OpenWrt copies them from the Suncomm half at first start, without changing Suncomm).
+   If Suncomm never had a saved Wi-Fi setting, use the setup network: name **`Suncomm-O2-OpenWrt`**, password
+   **`suncomm-o2-setup`**, and change it in *Network → Wireless* after logging in.
    5 GHz may take 1–2 minutes longer (a radar check that the law requires).
 2. Open **`https://192.168.100.1`** (with **s**).
    Your browser warns *"Your connection is not private"*. That is normal for a home router (it signs its own certificate):

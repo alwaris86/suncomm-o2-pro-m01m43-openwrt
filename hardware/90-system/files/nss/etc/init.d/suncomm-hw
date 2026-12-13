@@ -1,0 +1,39 @@
+#!/bin/sh /etc/rc.common
+# Applies /etc/config/suncomm-hw (System -> Hardware). Lights + button at every start; Wi-Fi width only when the
+# page is saved (the wireless settings keep it across restarts).
+START=98
+USE_PROCD=1
+
+leds_apply() {
+	local leds rsrp
+	config_get leds main leds signal
+	config_get rsrp main rsrp_good -105
+	case "$rsrp" in -[0-9]|-[0-9][0-9]|-[0-9][0-9][0-9]) ;; *) rsrp=-105 ;; esac
+	echo "RSRP_GOOD=$rsrp" > /etc/signal-leds.conf
+	if [ "$leds" = off ]; then
+		/etc/init.d/signal-leds stop 2>/dev/null
+		for L in /sys/class/leds/*; do echo none > "$L/trigger" 2>/dev/null; echo 0 > "$L/brightness" 2>/dev/null; done
+	else
+		for L in /sys/class/leds/*blue*status* /sys/class/leds/blue:status; do [ -e "$L/brightness" ] && { echo none > "$L/trigger"; echo 255 > "$L/brightness"; }; done 2>/dev/null
+		/etc/init.d/signal-leds restart 2>/dev/null
+	fi
+}
+
+wifi_apply() {
+	local r want have changed=
+	for r in radio0:wifi24_width radio1:wifi5_width; do
+		config_get want main "${r#*:}"
+		have=$(uci -q get "wireless.${r%%:*}.htmode")
+		case "$want" in HE20|HE40|HE80|HE160) ;; *) continue ;; esac
+		[ -n "$have" ] && [ "$want" != "$have" ] || continue
+		uci set "wireless.${r%%:*}.htmode=$want"; changed="$changed ${r%%:*}"
+	done
+	[ -n "$changed" ] || return 0
+	uci commit wireless
+	for r in $changed; do wifi up "$r"; done
+	logger -t suncomm-hw "Wi-Fi width changed:$changed"
+}
+
+start_service() { config_load suncomm-hw; leds_apply; logger -t suncomm-hw "applied at start"; }
+reload_service() { config_load suncomm-hw; leds_apply; wifi_apply; logger -t suncomm-hw "applied from the Hardware page"; }
+service_triggers() { procd_add_reload_trigger "suncomm-hw"; }

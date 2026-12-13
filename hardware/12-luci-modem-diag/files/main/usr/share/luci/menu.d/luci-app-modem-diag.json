@@ -1,0 +1,78 @@
+{
+	"admin/modem": {
+		"title": "Modem",
+		"order": 45,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-modem-diag"
+			]
+		}
+	},
+	"admin/modem/info": {
+		"title": "5G info",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "suncomm/modem_info"
+		}
+	},
+	"admin/modem/bands": {
+		"title": "Bands & mode",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "suncomm/modem_bands"
+		}
+	},
+	"admin/modem/cell": {
+		"title": "Cell lock",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "suncomm/modem_cell"
+		}
+	},
+	"admin/modem/sms": {
+		"title": "SMS",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "suncomm/modem_sms"
+		}
+	},
+	"admin/modem/ttl": {
+		"title": "TTL",
+		"order": 50,
+		"action": {
+			"type": "view",
+			"path": "suncomm/modem_ttl"
+		}
+	},
+	"admin/modem/at": {
+		"title": "AT console",
+		"order": 60,
+		"action": {
+			"type": "view",
+			"path": "status/modem_diag"
+		}
+	},
+	"admin/modem/monitor": {
+		"title": "Monitor",
+		"order": 55,
+		"action": {
+			"type": "view",
+			"path": "suncomm/modem_monitor"
+		}
+	},
+	"admin/modem/aim": {
+		"title": "Antenna aim",
+		"order": 15,
+		"action": {
+			"type": "view",
+			"path": "suncomm/modem_aim"
+		}
+	}
+}

@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/* Suncomm O2 Pro (M01M43) - serial console (UART, J45 pads).
+ * Part of hardware/00-board/dts/ipq5018-suncomm-o2.dts (included there; hardware/assemble.py flattens it for the build). */
+
+/* UART console: U-Boot DT serial@78AF000, RX GPIO 20, TX GPIO 21 */
+&blsp1_uart1 {
+	status = "okay";
+	pinctrl-0 = <&serial_0_pins>;
+	pinctrl-names = "default";
+};
+
+
+&tlmm {
+	serial_0_pins: uart0-state {
+		pins = "gpio20", "gpio21";
+		function = "blsp0_uart0";
+		drive-strength = <8>;
+		bias-disable;
+	};
+};

@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/* Suncomm O2 Pro (M01M43) - SoC clocks, crypto engine, random number generator, fuses (QFPROM).
+ * Part of hardware/00-board/dts/ipq5018-suncomm-o2.dts (included there; hardware/assemble.py flattens it for the build). */
+
+&sleep_clk {
+	clock-frequency = <32000>;
+};
+
+&xo_board_clk {
+	clock-div = <4>;
+	clock-mult = <1>;
+};
+
+&crypto {
+	status = "okay";
+};
+
+&cryptobam {
+	status = "okay";
+};
+
+&prng {
+	status = "okay";
+};
+
+&qfprom {
+	status = "okay";
+};
+

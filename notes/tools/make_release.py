@@ -9,7 +9,7 @@ import hashlib, io, os, re, subprocess, sys, zipfile
 VER = sys.argv[1] if len(sys.argv) > 1 else '0.1.0'
 NAME = f'suncomm-o2-openwrt-port-v{VER}'
 INCLUDE = ['README.md', 'LICENSE', 'CHANGELOG.md', 'SECURITY.md', 'CONTRIBUTING.md',
-           'notes/dts/', 'notes/openwrt-port/', 'docs/',
+           'hardware/', 'notes/openwrt-port/', 'docs/',
            'notes/tools/make_uboot_env.py', 'notes/tools/slot_rehearsal/', 'notes/tools/n4auto/',
            'notes/tools/docker/openwrt_build.sh', 'notes/tools/docker/openwrt_build_final.sh',
            'notes/tools/docker/fix_caldata_case.py', 'notes/tools/docker/uboot_rehearse_test.py',
@@ -39,6 +39,10 @@ for f in files:
         line = t[t.rfind(chr(10), 0, m.start()) + 1:t.find(chr(10), m.start())]
         if f.endswith('.patch') and '@' in m.group(0) and re.match(r'^(From|Signed-off-by|Co-developed-by|Reviewed-by):', line):
             continue   # public authorship lines of kernel patches
+        if '@' in m.group(0) and re.search(r'(?i)copyright', line):
+            continue   # public copyright line of an upstream file (e.g. ModemManager init script)
+        if re.search(r"password\s*=\s*'?CHANGE_ME'?", m.group(0)):
+            continue   # documented placeholder, not a real password
         bad.append(f'{f}: {m.group(0)[:30]}')
     for v in own:
         if v in t: bad.append(f'{f}: contains the private test Wi-Fi key')

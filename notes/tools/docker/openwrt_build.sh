@@ -13,6 +13,25 @@ if [ ! -d openwrt/.git ]; then
 fi
 cd openwrt
 log "openwrt commit $(git log -1 --format='%h %cd')"
+# git.openwrt.org is very slow from the owner's network (2026-12-12: ~12 KB/s vs GitHub 7 MB/s): fetch the
+# feeds from their official GitHub mirrors (github.com/openwrt/{packages,luci,routing,telephony}).
+git config --global --get-all url.https://github.com/openwrt/.insteadOf 2>/dev/null | grep -q feed/ || {
+    git config --global --add url.https://github.com/openwrt/.insteadOf https://git.openwrt.org/feed/
+    git config --global --add url.https://github.com/openwrt/.insteadOf https://git.openwrt.org/project/; }
+# Source downloads (2026-12-12, new PC): the default GNU mirrors gave ~15 KB/s and one stalled at 0 B/s for good
+# (curl has no stall limit). Fast from the owner's network: mirror.freedif.org (SG, ~20 MB/s), mirrors.dotsrc.org
+# (~9 MB/s) -> put them first for @GNU, and make curl give up on a mirror below 20 KB/s for 30 s (next mirror).
+python3 - <<'PYEOF'
+import json, collections
+p = 'scripts/projectsmirrors.json'
+d = json.load(open(p), object_pairs_hook=collections.OrderedDict)
+fast = ['https://mirror.freedif.org/GNU', 'https://mirrors.dotsrc.org/gnu']
+d['@GNU'] = fast + [m for m in d['@GNU'] if m not in fast]
+json.dump(d, open(p, 'w'), indent='\t')
+PYEOF
+grep -q -- '--speed-limit' scripts/download.pl || \
+    sed -i 's/qw(curl -f --connect-timeout 5 --retry 3 --location)/qw(curl -f --connect-timeout 5 --retry 3 --speed-limit 20480 --speed-time 30 --location)/' scripts/download.pl
+log "download mirrors: @GNU first $(python3 -c "import json;print(json.load(open('scripts/projectsmirrors.json'))['@GNU'][0])"); curl stall limit $(grep -c -- '--speed-limit' scripts/download.pl)"
 if [ ! -f .feeds_done ]; then
     log "feeds update/install"
     ./scripts/feeds update -a >>"$LOG" 2>&1 && ./scripts/feeds install -a >>"$LOG" 2>&1 && touch .feeds_done

@@ -44,7 +44,8 @@ The **weight** says how important the component is for this router (3 = critical
 | **MHI bus** (modem ↔ CPU) | `pcie_mhi` (QSDK) | `mhi` + `mhi_pci_generic` (patch 952, own RM5xx config patch 957: 512-buffer downlink ring, 2048 event rings) | 120–320 Mbit/s with no freeze in ~25 min of automatic load (DR6–8b); **one freeze with a real Wi-Fi client + Speedtest (DR5): downlink channel 101 stops** | 80 | 3 |
 | **5G data network driver** | `rmnet_nss` (QMAP, NSS-accelerated) | `mhi_wwan_mbim` (MBIM, early RX refill, GRO via patch 958, RPS both cores, IRQs on cpu1) | router-local up to 321, forwarded 135 avg / 212 peak (GRO), 316 peak with offloading, 0 drops (DR6–DR9); stock ~330; plan B (QMI + QMAP, patch 959) prepared | 85 | 3 |
 | Modem control | `ledeat` / `lmonitor` (AT) | ModemManager 1.24 + libmbim + libqmi | connect, 5G-only lock, APN, IPv4+IPv6 | 90 | 3 |
-| Modem AT / DIAG ports | `option`/`usb_wwan` + `diagchar` | `mhi_wwan_ctrl`: wwan0at0, wwan0qcdm0 | ports present; DIAG logging not set up yet (E-RADIOLOG) | 50 | 1 |
+| Modem AT / DIAG ports | `option`/`usb_wwan` + `diagchar` | `mhi_wwan_ctrl`: wwan0at0, wwan0qcdm0 (ModemManager) **+ USB `option`: ttyUSB0–3, free AT port ttyUSB2 (P7, 2026-12-11)** | AT on ttyUSB2 proven live (rounds p8a–p8e); DIAG logging not set up yet (E-RADIOLOG) | 75 | 1 |
+| Modem web pages | stock Vue pages: 5G info, Lock Band, Lock Community, SMS, TTL, AT Cmd | LuCI Modem menu (`hardware/12-luci-modem-diag`, rpcd `modem-diag`) | reads + TTL proven live (rounds p8d/p8e, final image 2026-12-12); band/cell lock apply + SMS send not tested yet | 85 | 1 |
 | IPv6 from the carrier | stock prefix handling | odhcpd + method 1 (/64 on LAN) | real device (the owner's PC) got a 2402:… address (DR 1) | 100 | 2 |
 | TTL / hop limit 64 | iptables `xt_hl` | nftables rule | proven runs 9/9c | 100 | 1 |
 | Connection watchdog | lte-watchdog.sh | watchcat (restart wwan first) | config checked; live trigger not tested | 70 | 1 |

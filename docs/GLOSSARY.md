@@ -59,7 +59,7 @@ Tech: in the final image with `allowedmode 5g` (otherwise it could undo the 5G-o
 Tech: `ttyMSM0`, 115200 8N1, header J45 (pin order to be measured). Adapter must never be 5 V; 1.8/3.3 V capable recommended.
 
 **J45** — The label printed on the circuit board next to a 3-pin header, most likely the UART.
-Tech: square pad = pin 1; see [uart_j45.md](../notes/openwrt-port/final-image/uart_j45.md).
+Tech: square pad = pin 1; see [uart_j45.md](../hardware/06-uart-console/uart_j45.md).
 
 ## Start-up (boot)
 
@@ -103,7 +103,7 @@ Tech: the RAM-test `.itb` contains the whole OpenWrt in an initramfs (zstd, ~2,4
 Tech: via UART (`tftpboot` + `bootm`), via network env (P-steps), or via the NAND one-shot (N4).
 
 **Device tree / DTS** — A text description of the board's hardware (which chip, which pin) that Linux reads at start-up. DTS is the source text; DTB is the compiled form.
-Tech: [../notes/dts/ipq5018-suncomm-o2.dts](../notes/dts/ipq5018-suncomm-o2.dts) and variants.
+Tech: [../hardware/00-board/dts/ipq5018-suncomm-o2.dts](../hardware/00-board/dts/ipq5018-suncomm-o2.dts) and variants.
 
 **sysupgrade** — OpenWrt's (and Suncomm's) command to install a new firmware file.
 Tech: never run `sysupgrade -T` on stock: it can reboot even in "test" mode. The stock version also needs Suncomm's RSA signature.

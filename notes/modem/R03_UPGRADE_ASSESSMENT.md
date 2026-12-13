@@ -35,3 +35,10 @@ sha256 8dd505f2…4e7c4e7, copy + unpacked files in recon/modem_fw_r03/, git-ign
 
 ## Status
 Assessment only. Owner decides. Nothing written to the modem or router.
+
+## Update 2026-12-13 — owner asked "inject part by part?"
+- **Not over Tailscale, not part by part:** once the modem enters flash mode (EDL) the router has no internet, so Tailscale drops; between parts the modem is unusable (no internet until every part is written); QFirehose writes all partitions in one session.
+- **Largest parts:** NON-HLOS.ubi 73.8 MB, sdxlemur-sysfs.ubi 58.0 MB, recoveryfs 13.5 MB, boot 8.7 MB, ~20 small (< 4 MB); total ~175 MB vs ~85 MB free RAM on the live OpenWrt.
+- **Chosen method (when the owner is home, PC on the router LAN):** PC shares the unpacked folder (SMB) → router mounts it (kmod-fs-cifs from our driver store, now working) → QFirehose (static ARM build) runs once, reading files over the LAN. No RAM limit.
+- **Prep that touches nothing (can be done any time):** build QFirehose for aarch64 in Docker; dry-run device detection on the router (`-h` / list only); test SMB mount from a LAN PC; full read-only record of modem settings (AT queries) to restore after.
+- Still one-way (no return to R01A06), stock 3.4.2 compatibility with R03 unknown. Owner decides the day. Also listed in notes/openwrt-port/REFLASH_LIST.md §F.

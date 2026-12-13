@@ -1,0 +1,15 @@
+{
+	"admin/services/suncomm_blocking": {
+		"title": "Blocking categories",
+		"order": 5,
+		"action": {
+			"type": "view",
+			"path": "suncomm/adblock_categories"
+		},
+		"depends": {
+			"acl": [
+				"luci-app-suncomm-adblock"
+			]
+		}
+	}
+}

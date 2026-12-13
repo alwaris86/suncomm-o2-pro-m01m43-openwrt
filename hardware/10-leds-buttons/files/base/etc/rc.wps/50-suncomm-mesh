@@ -1,0 +1,23 @@
+#!/bin/sh
+# Front "MESH" button (GPIO 29, KEY_WPS_BUTTON; POWERUSER_PLAN §8 F3, phase 3, 2026-12-13). Called by
+# /etc/rc.button/wps on release, SEEN = seconds held.
+#   short press  -> modem refresh (AT+CFUN=1,1): at most once per 10 minutes, never during a cell-lock/mode/APN test
+#   hold >= 3 s  -> reserved for VPN on/off (only once a WireGuard VPN is set up; now it only logs)
+# Never a flash write from a button. System -> Hardware can switch it off: uci set suncomm-hw.main.mesh_button=none
+[ "$(uci -q get suncomm-hw.main.mesh_button)" = none ] && exit 0
+held=${SEEN:-0}
+if [ "$held" -ge 3 ]; then
+	logger -t button "MESH held ${held}s: VPN switch not set up yet (no WireGuard interface)"
+	exit 0
+fi
+now=$(cut -d. -f1 /proc/uptime); last=$(cat /tmp/mesh-cfun.last 2>/dev/null || echo -9999)
+[ $((now - last)) -ge 600 ] || { logger -t button "MESH: modem refresh skipped (last one $(( (now - last) / 60 )) min ago, limit 10 min)"; exit 0; }
+ls /tmp/modem-diag/*.guard >/dev/null 2>&1 && { logger -t button "MESH: modem refresh skipped (a modem setting test is running)"; exit 0; }
+[ -c /dev/ttyUSB2 ] || { logger -t button "MESH: modem AT port missing"; exit 0; }
+[ -f /tmp/modemmon/at.ready ] || [ "$(cut -d. -f1 /proc/uptime)" -ge 300 ] || { logger -t button "MESH: modem still starting"; exit 0; }
+exec 9>/var/lock/modem-diag.lock
+n=0; until flock -n 9; do n=$((n + 1)); [ $n -ge 10 ] && { logger -t button "MESH: modem busy"; exit 0; }; sleep 1; done
+echo "$now" > /tmp/mesh-cfun.last
+logger -t button "MESH pressed: modem refresh (AT+CFUN=1,1)"
+printf 'AT+CFUN=1,1\r' | timeout 5 microcom -t 1000 -s 115200 /dev/ttyUSB2 >/dev/null 2>&1
+exit 0

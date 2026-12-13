@@ -1,0 +1,6 @@
+#!/bin/sh
+# Public image: make the Wi-Fi board data from the Suncomm half (read-only) before the Wi-Fi driver loads
+# (NSS image: ath11k loads ~40 s after start). Private builds already contain it: the tool exits at once.
+# A non-zero exit keeps this file, so OpenWrt tries again at the next start.
+[ -x /usr/sbin/suncomm-stock-import ] || exit 0
+/usr/sbin/suncomm-stock-import board >/dev/null 2>&1

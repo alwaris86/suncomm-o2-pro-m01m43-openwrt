@@ -1,0 +1,130 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/* Suncomm O2 Pro (M01M43) - 4 MB SPI NOR flash: boot chain partitions, Wi-Fi calibration (ART), identity/MAC (ledeinfo).
+ * Part of hardware/00-board/dts/ipq5018-suncomm-o2.dts (included there; hardware/assemble.py flattens it for the build). */
+
+/* 4 MB SPI NOR GigaDevice GD25LQ32 (JEDEC c8 60 16). Layout = MIBIB = AX830 (identical offsets). */
+&blsp1_spi1 {
+	status = "okay";
+
+	flash@0 {
+		reg = <0>;
+		compatible = "jedec,spi-nor";
+		spi-max-frequency = <50000000>;
+
+		partitions {
+			compatible = "fixed-partitions";
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			partition@0 {
+				label = "0:SBL1";
+				reg = <0x000000 0x030000>;
+				read-only;
+			};
+
+			partition@30000 {
+				label = "0:MIBIB";
+				reg = <0x030000 0x010000>;
+				read-only;
+			};
+
+			partition@40000 {
+				label = "0:BOOTCONFIG";
+				reg = <0x040000 0x010000>;
+				read-only;
+			};
+
+			partition@50000 {
+				label = "0:BOOTCONFIG1";
+				reg = <0x050000 0x010000>;
+				read-only;
+			};
+
+			partition@60000 {
+				label = "0:QSEE";
+				reg = <0x060000 0x0a0000>;
+				read-only;
+			};
+
+			partition@100000 {
+				label = "0:QSEE_1";
+				reg = <0x100000 0x0a0000>;
+				read-only;
+			};
+
+			partition@1a0000 {
+				label = "0:DEVCFG";
+				reg = <0x1a0000 0x010000>;
+				read-only;
+			};
+
+			partition@1b0000 {
+				label = "0:DEVCFG_1";
+				reg = <0x1b0000 0x010000>;
+				read-only;
+			};
+
+			partition@1c0000 {
+				label = "0:CDT";
+				reg = <0x1c0000 0x010000>;
+				read-only;
+			};
+
+			partition@1d0000 {
+				label = "0:CDT_1";
+				reg = <0x1d0000 0x010000>;
+				read-only;
+			};
+
+			partition@1e0000 {
+				label = "0:APPSBLENV";
+				reg = <0x1e0000 0x010000>;
+				/* WRITABLE (install design v2): holds env_install_v2; OpenWrt confirms each good boot with
+				 * fw_setenv fb_count 0 (suncomm-bootok, fw_env.config 64 KiB sectors - T15). The only writable
+				 * NOR partition; proven in install rehearsal v2 (2026-12-01). */
+			};
+
+			partition@1f0000 {
+				label = "0:APPSBL";
+				reg = <0x1f0000 0x0a0000>;
+				read-only;
+			};
+
+			partition@290000 {
+				label = "0:APPSBL_1";
+				reg = <0x290000 0x0a0000>;
+				read-only;
+			};
+
+			/* WiFi calibration: IPQ5018 @0x1000 and QCN6122 @0x4c000, 0x20000 each
+			 * (verified from backup; same as AX830 after its fix 6fa9cff052).
+			 * Extracted by 11-ath11k-caldata (see notes/openwrt-port/). */
+			partition@330000 {
+				label = "0:ART";
+				reg = <0x330000 0x070000>;
+				read-only;
+			};
+
+			/* Suncomm identity block: base MAC (binary, 6 bytes) at 0x18; interfaces use base, +1, +2 */
+			partition@3a0000 {
+				label = "ledeinfo";
+				reg = <0x3a0000 0x010000>;
+				read-only;
+
+				nvmem-layout {
+					compatible = "fixed-layout";
+					#address-cells = <1>;
+					#size-cells = <1>;
+
+					macaddr_base: macaddr@18 {
+						compatible = "mac-base";
+						reg = <0x18 0x6>;
+						#nvmem-cell-cells = <1>;
+					};
+				};
+			};
+			/* 0x3b0000–0x400000 is not in the MIBIB table (not used) */
+		};
+	};
+};
+

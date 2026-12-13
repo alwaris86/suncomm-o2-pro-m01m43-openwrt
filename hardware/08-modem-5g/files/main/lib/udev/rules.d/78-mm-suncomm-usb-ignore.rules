@@ -1,0 +1,6 @@
+# P7 (notes/openwrt-port/P7_USB_AT_PORT_PLAN.md): the RM520N-GL is connected twice, PCIe (data, MBIM) and USB 2.0
+# (extra ports ttyUSB0-3). ModemManager must use only the PCIe side; the USB ports stay free for AT/DIAG tools.
+# Matches USB devices only: the PCIe modem has no USB parent and is not affected.
+ACTION!="add|change|move|bind", GOTO="mm_suncomm_usb_ignore_end"
+SUBSYSTEMS=="usb", ATTRS{idVendor}=="2c7c", ATTRS{idProduct}=="0801", ENV{ID_MM_DEVICE_IGNORE}="1"
+LABEL="mm_suncomm_usb_ignore_end"

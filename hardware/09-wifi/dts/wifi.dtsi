@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/* Suncomm O2 Pro (M01M43) - Wi-Fi: Q6 Wi-Fi processor, 2.4 GHz IPQ5018 radio, 5 GHz QCN6122 radio.
+ * Part of hardware/00-board/dts/ipq5018-suncomm-o2.dts (included there; hardware/assemble.py flattens it for the build). */
+
+/* PCIe0 @0xa0000000 carries the QCN6122, but in OpenWrt the Q6 WiFi processor owns that link
+ * (user-PD 3, reset GPIO 15 — see GL-B3000 q6v5_wcss comment). Linux must NOT enable &pcie0. */
+
+&q6v5_wcss {
+	status = "okay";
+};
+
+/* 2.4 GHz IPQ5018 internal radio (stock BDF bdwlan.b24, bdf_integrated 0x24) */
+&wifi {
+	status = "okay";
+	qcom,rproc = <&q6_wcss_pd1>;
+	qcom,userpd-subsys-name = "q6v5_wcss_userpd1";
+	qcom,ath11k-calibration-variant = "Suncomm-O2";
+	qcom,ath11k-fw-memory-mode = <1>;
+	qcom,bdf-addr = <0x4c400000>;
+};
+
+/* 5 GHz QCN6122 (stock BDF qcn6122/bdwlan.b60, bdf_pci 0x60). Addresses as GL-B3000/AX830
+ * (OpenWrt 48 MB Q6 region), not the stock 84 MB layout. */
+&wifi1 {
+	status = "okay";
+	qcom,rproc = <&q6_wcss_pd3>;
+	qcom,userpd-subsys-name = "q6v5_wcss_userpd3";
+	qcom,ath11k-calibration-variant = "Suncomm-O2";
+	qcom,ath11k-fw-memory-mode = <1>;
+	qcom,bdf-addr = <0x4d100000>;
+	qcom,m3-dump-addr = <0x4df00000>;
+};
+

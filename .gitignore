@@ -15,12 +15,18 @@
 !/setup_settings.bat
 !/suncomm_openwrt_recon_run.bat
 !/docs/
+!/hardware/
 !/LICENSE
 !/SECURITY.md
 !/CONTRIBUTING.md
 !/CODE_OF_CONDUCT.md
 !/CHANGELOG.md
 !/.github/
+# private-repo only: export-ignore in .gitattributes keeps private/ out of the public copy
+!/private/
+# --- allowed folder: toolkit (read-only PC scripts; settings live outside it) ---
+!/toolkit/
+/toolkit/__pycache__/
 
 # --- allowed folder: notes (text only) ---
 !/notes/

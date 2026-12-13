@@ -1,0 +1,56 @@
+#!/bin/sh
+# Live hardware status for System -> Hardware, as JSON. Read-only: changes nothing, whatever the arguments.
+# Never prints modem identity (IMEI/IMSI/ICCID/phone number).
+j() { printf '%s' "$1" | tr -d '"\\\n\r' ; }      # JSON-safe string
+rd() { cat "$1" 2>/dev/null | head -1; }
+num() { case "$1" in ''|*[!0-9-]*) echo null ;; *) echo "$1" ;; esac; }
+
+# CPU / memory
+mhz=$(( $(rd /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq || echo 0) / 1000 ))
+gov=$(rd /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)
+t=0; for z in /sys/class/thermal/thermal_zone*/temp; do v=$(rd "$z"); [ -n "$v" ] && [ "$v" -gt "$t" ] && t=$v; done
+memfree=$(awk '/MemAvailable/{print int($2/1024)}' /proc/meminfo); memtotal=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
+up=$(cut -d. -f1 /proc/uptime)
+
+# Wi-Fi radios
+wifi() {  # $1 = interface
+	local i=$1 info ch w tx cl
+	info=$(iw dev "$i" info 2>/dev/null) || { printf '{"if":"%s","up":false}' "$i"; return; }
+	ch=$(echo "$info" | sed -n 's/.*channel \([0-9]*\).*/\1/p'); w=$(echo "$info" | sed -n 's/.*width: \([0-9]*\) MHz.*/\1/p')
+	tx=$(echo "$info" | sed -n 's/.*txpower \([0-9.]*\) dBm.*/\1/p'); cl=$(iw dev "$i" station dump 2>/dev/null | grep -c '^Station')
+	printf '{"if":"%s","up":true,"channel":%s,"width":%s,"txpower":"%s","clients":%s}' "$i" "$(num "$ch")" "$(num "$w")" "$(j "$tx")" "$(num "$cl")"
+}
+
+# Ethernet ports
+port() {  # $1 = DSA port name
+	local p=/sys/class/net/$1 c s
+	[ -d "$p" ] || { printf '{"name":"%s","present":false}' "$1"; return; }
+	c=$(rd "$p/carrier"); s=$(rd "$p/speed"); [ "$c" = 1 ] || s=0
+	printf '{"name":"%s","present":true,"link":%s,"speed":%s}' "$1" "$( [ "$c" = 1 ] && echo true || echo false)" "$(num "$s")"
+}
+
+# 5G modem (ModemManager), identity fields never read
+kv=$(mmcli -m any -K 2>/dev/null)
+g() { echo "$kv" | sed -n "s/^$1 *: *//p" | head -1; }
+mstate=$(g 'modem.generic.state'); tech=$(g 'modem.generic.access-technologies.value\[1\]'); qual=$(g 'modem.generic.signal-quality.value')
+oper=$(g 'modem.3gpp.operator-name')
+sig=$(mmcli -m any --signal-get -K 2>/dev/null)
+rsrp=$(echo "$sig" | sed -n 's/^modem.signal.5g.rsrp *: *//p' | head -1); [ -n "$rsrp" ] && [ "$rsrp" != "--" ] || rsrp=$(echo "$sig" | sed -n 's/^modem.signal.lte.rsrp *: *//p' | head -1)
+snr=$(echo "$sig" | sed -n 's/^modem.signal.5g.snr *: *//p' | head -1)
+data=false; ip -4 route show default 2>/dev/null | grep -q wwan && data=true
+
+# NSS accelerator
+nss=false; [ -d /sys/kernel/debug/qca-nss-drv ] || lsmod 2>/dev/null | grep -q '^qca_nss_drv' && nss=true
+ecm=$(rd /sys/kernel/debug/ecm/ecm_db/connection_count_simple)
+
+# Lights
+leds=''; for L in /sys/class/leds/*; do [ -e "$L/brightness" ] || continue
+	leds="$leds$( [ -n "$leds" ] && echo ,){\"name\":\"$(j "${L##*/}")\",\"on\":$( [ "$(rd "$L/brightness")" -gt 0 ] 2>/dev/null && echo true || echo false)}"; done
+
+printf '{"cpu":{"mhz":%s,"governor":"%s","temp":%s,"cores":%s},' "$(num "$mhz")" "$(j "$gov")" "$(( t / 1000 ))" "$(grep -c '^processor' /proc/cpuinfo)"
+printf '"memory":{"total_mb":%s,"available_mb":%s},"uptime":%s,' "$(num "$memtotal")" "$(num "$memfree")" "$(num "$up")"
+printf '"wifi":[%s,%s],' "$(wifi phy0-ap0)" "$(wifi phy1-ap0)"
+printf '"ethernet":[%s,%s,%s],' "$(port lan1)" "$(port lan2)" "$(port wan)"
+printf '"modem":{"state":"%s","tech":"%s","quality":"%s","operator":"%s","rsrp":"%s","snr":"%s","data":%s},' "$(j "$mstate")" "$(j "$tech")" "$(j "$qual")" "$(j "$oper")" "$(j "$rsrp")" "$(j "$snr")" "$data"
+printf '"nss":{"loaded":%s,"ecm_connections":"%s"},' "$nss" "$(j "$ecm")"
+printf '"leds":[%s]}\n' "$leds"

@@ -120,7 +120,8 @@
         {"id": "apn", "label": "APN yes", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Run 6: simple-connect with APN yes OK (bearer IPv4 + IPv6)", "path": "recon/ramtest2/run6/tar/n4/run6_summary.txt"},
         {"id": "ipv6", "label": "IPv6 /64", "status": "partial", "progress": 0.9, "weight": 2, "evidence": "PROVEN-LIVE", "note": "Runs 9-9c: carrier /64 published by proto modemmanager, on br-lan (method 1), clients get prefix + default route by RA, HL 64 forwarded; a real phone check of the client address is left (netns harness quirk)", "path": "recon/ramtest2/run9c/tar/n4/r9_client.txt"},
         {"id": "ttl", "label": "TTL/HL 64", "status": "solved", "evidence": "PROVEN-LIVE", "note": "Runs 9/9c: forwarded LAN-client TCP leaves wwan0 with TTL 64 (IPv4) and hop limit 64 (IPv6) although the client sent 100; ICMP excluded like stock", "path": "recon/ramtest2/run9c/tar/n4/r9_client.txt"},
-        {"id": "diag", "label": "AT + DIAG ports", "status": "solved", "evidence": "PROVEN-LIVE", "note": "AT on ttyUSB2, DIAG on ttyUSB0 (QCSuper) on stock", "path": "recon/suncomm_recon_20261128_221106/extra/diag2_qcsuper.txt"}
+        {"id": "diag", "label": "AT + DIAG ports", "status": "solved", "evidence": "PROVEN-LIVE", "note": "AT on ttyUSB2, DIAG on ttyUSB0 (QCSuper) on stock; OpenWrt final image: ttyUSB0-3 too, AT on ttyUSB2 (P7, rounds p8a-p8e)", "path": "recon/suncomm_recon_20261128_221106/extra/diag2_qcsuper.txt"},
+        {"id": "luci_modem", "label": "LuCI Modem pages", "status": "partial", "progress": 0.85, "evidence": "PROVEN-LIVE", "note": "Final image 2026-12-12 (rounds p8d/p8e): 5G info, band/cell lock reads, SMS list, TTL, AT console proven live; applying band/cell lock and SMS send not tested yet (owner at home)", "path": "notes/openwrt-port/P7_USB_AT_PORT_PLAN.md"}
       ]
     },
     {

@@ -1,0 +1,15 @@
+#!/bin/sh
+# Owner 2026-12-13: torrent client on a LAN device (qBittorrent / Android client, port 51413).
+# IPv4 is carrier NAT (no inbound possible); IPv6 is public, so open only this port, IPv6 only, to LAN devices.
+# Nothing answers unless a device actually listens on 51413.
+uci -q get firewall.suncomm_torrent >/dev/null && exit 0
+uci set firewall.suncomm_torrent=rule
+uci set firewall.suncomm_torrent.name='Allow-Torrent-IPv6'
+uci set firewall.suncomm_torrent.src='wan'
+uci set firewall.suncomm_torrent.dest='lan'
+uci set firewall.suncomm_torrent.proto='tcp udp'
+uci set firewall.suncomm_torrent.dest_port='51413'
+uci set firewall.suncomm_torrent.family='ipv6'
+uci set firewall.suncomm_torrent.target='ACCEPT'
+uci commit firewall
+exit 0

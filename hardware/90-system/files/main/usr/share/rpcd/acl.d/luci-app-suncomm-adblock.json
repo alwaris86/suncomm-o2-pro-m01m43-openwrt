@@ -1,0 +1,19 @@
+{
+	"luci-app-suncomm-adblock": {
+		"description": "Blocking categories page (on/off per adblock category)",
+		"read": {
+			"ubus": {
+				"suncomm-adblock": [
+					"get"
+				]
+			}
+		},
+		"write": {
+			"ubus": {
+				"suncomm-adblock": [
+					"set"
+				]
+			}
+		}
+	}
+}

@@ -101,7 +101,7 @@ read back afterwards. What the reports prove:
 | Wi-Fi under ath11k | Both radios: q6 firmware + caldata + board-2.bin load without errors; 5 GHz AP on ch 128 HE80 after DFS CAC; 2.4 GHz AP not started yet (disabled in test image) | PROVEN-LIVE (run 6) | `R/ramtest2/run6/tar/n4/e7_wifi.txt` |
 | LEDs | 5G 24 blue/28 orange · 4G 46 blue/45 orange · WiFi 30 blue/31 orange · logo 40 blue/44 red · power hard-wired | PROVEN-LIVE (registers + the owner's eyes) | findings "LED mapping confirmed" |
 | Buttons | LIGHT GPIO 23 (→ `BTN_0`), MESH GPIO 29 (`KEY_WPS_BUTTON`), Reset GPIO 38 — all active-low | PROVEN-LIVE (23) / INFERRED (29, 38 from stock DT + `rc.button`; not press-tested) | findings "LIGHT button test", "Helper agent" |
-| UART console | `ttyMSM0` 115200 8N1, SoC GPIO 20 (RX) / 21 (TX); header **J45** (3-pin, square pad = pin 1) | PROVEN-OFFLINE (U-Boot DT) / J45 pinout **OPEN** | [../notes/openwrt-port/final-image/uart_j45.md](../notes/openwrt-port/final-image/uart_j45.md) |
+| UART console | `ttyMSM0` 115200 8N1, SoC GPIO 20 (RX) / 21 (TX); header **J45** (3-pin, square pad = pin 1) | PROVEN-OFFLINE (U-Boot DT) / J45 pinout **OPEN** | [../hardware/06-uart-console/uart_j45.md](../hardware/06-uart-console/uart_j45.md) |
 | UART voltage | 3.3 V expected (sister board), but the IPQ5018 has 1.8 V banks → adapter should do 1.8/3.3 V | ASSUMED | [../notes/tools/hardware_to_buy.md](../notes/tools/hardware_to_buy.md) |
 | Other | `ws223` on GPIO 25/26 = Suncomm anti-clone "encrypt" chip (stock kernel only; not a blocker) | PROVEN-OFFLINE | findings "GPIO hardware registers + ws223" |
 | Secure boot | Fuse **off** (`qfprom authenticate = 0`); U-Boot `bootipq` takes the unsigned path | PROVEN-LIVE + PROVEN-OFFLINE | checklist C1 |
@@ -178,7 +178,7 @@ All rows in this section are build facts: **PROVEN-OFFLINE** (build logs, SHA256
 | Branch / target | OpenWrt **main** (r38618), `qualcommax/ipq50xx`, aarch64 | findings "OpenWrt branch switch" |
 | Kernel | Linux **6.18.64** | findings "First OpenWrt image" |
 | Why main, not 25.12 | rtl8365mb SGMII/HSGMII backports exist only in main (6.18) | same |
-| DTS | `notes/dts/ipq5018-suncomm-o2.dts` (draft 3; 2500base-x, uniphy 50 MHz, port@7 wan fixed-link 2500, lan1/lan2, BOOTCONFIG/APPSBLENV/rootfs_1 read-only) + `.fallback-1g-sgmii.dts` + `.ramtest.dts` (all 18 partitions read-only, 4G LED heartbeat) | [../notes/dts/](../notes/dts/) |
+| DTS | `notes/dts/ipq5018-suncomm-o2.dts` (draft 3; 2500base-x, uniphy 50 MHz, port@7 wan fixed-link 2500, lan1/lan2, BOOTCONFIG/APPSBLENV/rootfs_1 read-only) + `.fallback-1g-sgmii.dts` + `.ramtest.dts` (all 18 partitions read-only, 4G LED heartbeat) | [../notes/dts/](../hardware/) |
 | Patch 950/951 | RTL8367D family support + VLAN (from kuncy7 fork PR #2, upstream 946/947) | `notes/openwrt-port/patches-family-d/` |
 | Patch 952 | mhi pci_generic: `17cb:0308` sub `17cb:5201` → `quectel_rm5xx` (MBIM data channel) | `notes/openwrt-port/patches-modem/` |
 | Patch 953 | RTL8367D SerDes 1 for ext interface 1 (WAN port 7) | `notes/openwrt-port/patches-wan/` |

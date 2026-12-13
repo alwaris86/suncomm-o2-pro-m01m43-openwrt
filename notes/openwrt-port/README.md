@@ -1,3 +1,5 @@
+> **Moved 2026-12-10:** the build inputs that used to be here (patches-*, final-image/files, nss/files, *.snippet, *.config, *.dtsi) and `notes/dts/` are now sorted per hardware part in [`hardware/`](../../hardware/README.md). The documents in this folder stay here.
+
 # OpenWrt port files for the Suncomm O2 Pro (M01M43) (prepared 2026-11-29; builds 1–5 + RAM-test done; not run on the router yet)
 
 Target: OpenWrt **main** `qualcommax/ipq50xx` (Linux **6.18**). We moved from 25.12 because 25.12 (6.12) does not have the rtl8365mb SGMII/HSGMII backports, which exist only in main `backport-6.18`.

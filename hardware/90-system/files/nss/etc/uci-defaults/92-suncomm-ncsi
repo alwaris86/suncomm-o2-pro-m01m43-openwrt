@@ -1,0 +1,9 @@
+#!/bin/sh
+# 2026-12-13 (REFLASH_LIST B15, owner yes, applied live): Windows checks IPv6 internet with dns.msftncsi.com,
+# whose AAAA answer is on purpose a private address (fd3e:4f5a:5b81::1). dnsmasq rebind protection dropped it
+# ("possible DNS-rebind attack" every minute), so Windows could report IPv6 as missing. Allow private answers for that
+# one name only.
+uci -q get dhcp.@dnsmasq[0].rebind_domain | grep -q 'msftncsi.com' && exit 0
+uci add_list dhcp.@dnsmasq[0].rebind_domain='msftncsi.com'
+uci commit dhcp
+exit 0

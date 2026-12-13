@@ -8,7 +8,7 @@ R=/f/p-suncomm/recon
 docker wait openwrt-build-final >/dev/null 2>&1
 echo "$(date '+%F %T') final build container ended: $(grep -E 'FINAL TEST BUILD|missing after' $R/openwrt_build_main/build_final_test.log | tail -2 | tr '\n' ' ')"
 docker run --rm --privileged alpine sh -c 'sync; echo 3 > /proc/sys/vm/drop_caches' >/dev/null 2>&1
-MSYS_NO_PATHCONV=1 docker run --rm --memory 768m -e DEBIAN_FRONTEND=noninteractive -v "F:/p-suncomm/notes:/port:ro" -v "F:/p-suncomm/notes/tools/docker:/s:ro" \
+MSYS_NO_PATHCONV=1 docker run --rm --memory 768m -e DEBIAN_FRONTEND=noninteractive -v "F:/p-suncomm/build/port:/port:ro" -v "F:/p-suncomm/notes/tools/docker:/s:ro" \
   -v "F:/p-suncomm/recon/qemu_openwrt_test:/out" debian:bookworm-slim bash -c \
   'apt-get -qq update >/dev/null && apt-get -qq install -y --no-install-recommends qemu-system-arm python3-pexpect ca-certificates >/dev/null 2>&1 && python3 /s/qemu_openwrt_test.py' \
   > $R/qemu_openwrt_test/run.txt 2>&1

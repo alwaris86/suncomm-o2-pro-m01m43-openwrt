@@ -205,8 +205,8 @@ Conclusion at the time: DIAG does not answer on either port → thought locked. 
 ## 2026-11-29 — Docker housekeeping (approved by the owner)
 - Docker disk image moved to **F:** by the owner (`F:\Docker\DockerDesktopWSL\disk\docker_data.vhdx`, 31.5 GB); C: free 31 → 64 GB.
 - `docker builder prune -a -f`: build cache 14 GB → 0.
-- Deleted 15 unused anonymous volumes (all created Apr 2026, not used by any container): volumes 11.1 GB → 1.9 GB. **Kept**: the 2 volumes of the owner's `zakat-app-web-1` container, and `cbt-cache`.
-- Images kept: suncomm-tools, suncomm-tools-pro, suncomm-qcsuper, zakat-app-web, node:24-slim.
+- Deleted 15 unused anonymous volumes (all created Apr 2026, not used by any container): volumes 11.1 GB → 1.9 GB. **Kept**: the 2 volumes of the owner's `(unrelated app)` container, and `cbt-cache`.
+- Images kept: suncomm-tools, suncomm-tools-pro, suncomm-qcsuper, (unrelated app), node:24-slim.
 
 ## 2026-11-29 — Public QSDK U-Boot source (CodeLinaro) and Docker crash
 
@@ -1493,3 +1493,85 @@ Still open: cable tests LAN1/LAN2/WAN (T3/T4) and button presses (T1) — on hol
 
 ## 2026-12-08 check (a): Speed tuning web page PASS
 Remote round web5 (Tailscale): the router tested its own page through its web server — login, page file, CPU MHz/temperature/core-load readings, all 7 Save & Apply settings and saved defaults: 16/16 PASS (3 runs). Earlier LAN run web2 found an access-rule bug (rpcd checks real sysfs paths) — fixed. Also fixed: test scripts now return to stock via suncomm-switch. Details notes/openwrt-port/PLANC_NSS.md "Check (a)".
+
+## 2026-12-10 — Public image: Wi-Fi settings and board data taken from the router's own Suncomm half (read-only)
+- Router (OpenWrt NSS 2026-12-08, over Tailscale): `rootfs_1` = mtd2, read-only for the kernel; UBI attaches in read-only mode ("read-only UBI device"), UBIFS rootfs_data mounts R/O ("recovery deferred"), detached after.
+- Suncomm Wi-Fi config `upper/etc/config/wireless`: wlan0 (wifi0, 2.4 GHz) and wlan1 (wifi1, 5 GHz) each with ssid + key (mixed-psk); guest0/guest1 disabled.
+- Suncomm `wifi_fw` squashfs (xz, flags 0x06c0 = compressor options) is refused by Linux 6.x: "squashfs image failed sanity check" (router 6.18 and Docker 6.6); `unsquashfs -s` also cannot read its xz options. Same volume in Suncomm 1.5.2 and 3.4.2 (md5 20dbef33…).
+- Board files are in xz fragment blocks 2 (start 251426, 5192 bytes) and 5 (start 3664602, 6520 bytes), each at byte 131072; `unxz` of the block + sha256 check (9b8db885… / 355f23d2…) + 104-byte header = board-2.bin. Router test: md5 e833f4e9… (IPQ5018) / a45b0d39… (QCN6122) = the files in the running image. Tool: hardware/09-wifi/files/base/usr/sbin/suncomm-stock-import.
+- Hardware page status script (suncomm-hw) on the router: valid JSON, no identity fields; fixed `tr` bug that removed every letter "n".
+
+## 2026-12-12 round p9a — Bands & mode + APN pages, first round from the new PC (remote, Tailscale only) — PASS
+- Image: private NSS build 22:25 (modem-diag with mode/APN, AT console without the EGMR blocklist `11b9991`, Serial copy button), factory md5 055e1cb0…, kernel sha16 79988c7e…; evidence `recon/p9a/` (round.txt, extra_before/after.txt, black box).
+- Whole round over Tailscale (PC not on the router LAN): preflight OK, guarded ubiformat mtd16 rc=0, kernel read-back = build, env_install_v2 7fdf7589, OpenWrt up + data in ~2 min, Tailscale identity works on OpenWrt; back to stock via `suncomm-switch stock` (fb_fell=yes as in p8e), APPSBLENV zeros fcd6bcb5 read back.
+- Modem pages: all 6 views + menu ("Bands & mode") served; mode_get = NR5G / disable 2 / allowedmode 5g (SA); apn_get = "yes" (real UCI APN); bands_get OK; 6/6 refusals (bad mode, no type ticked, bad auth, bad band list, unsafe AT chars, non-AT); AT console read OK. No setting was changed.
+- Issue (minor): at uptime 2 min status/bands_get/mode_get answered "AT port busy" and `info` timed out (boot-time jobs hold the AT lock); fine 15 s later. Fix idea: pages retry a few times on "AT port busy" (enhancements).
+- Owner phone speed test on OpenWrt: ~270 Mbit/s down (5G SA n28; she thinks the cell was crowded).
+- Phase 0 (POWERUSER_PLAN): /overlay 484 KB used of 23.6 MB (2%); after 36 min MemAvailable 106 MB (121 MB at 2 min); VmRSS tailscaled 41.9 MB, dnsmasq 26.8 MB (adblock list), ModemManager 14.0 MB, rpcd 2.1 MB, uhttpd 1.8 MB.
+- New-PC fixes: Python PATH in Git Bash; Windows `PUBLIC=C:\Users\Public` made every build public (fixed in hardware/build_nss.sh); private set must be refreshed with make_firstboot.py before a private build; router_put.py needs SUNCOMM_VIA=ts off-LAN (notes/NEW_PC_HANDOFF.md).
+
+## 2026-12-13 round p10a — phase 1 (Tailscale cap + zram), remote over Tailscale — PASS (zram), E1 gain ~0
+- Image factory kernel sha16 e0d3a3c2…; evidence `recon/p10a/`. Install/boot/return to stock same as p9a.
+- E1: GOMEMLIMIT=40MiB/GOGC=50 reach tailscaled (environ) and routes stay advertised, but VmRSS is 40.5 MB at 1 min and 40.8 MB at 45 min (p9a without cap: 43.3 / 41.9 MB). The RSS is mostly the program image (OpenWrt tailscaled with kernel TUN), not Go heap, so the cap saves ~1 MB. Stock's 31 MB was userspace mode with a different binary. Kept (harmless); real saving = E3 adblock lists (dnsmasq 26.8 MB) or a smaller tailscale build (feature tags) — enhancements.
+- E2: zram0 128 MB lzo-rle, priority 100, unused (0 swap) during the round.
+- Memory: MemAvailable 150 MB at 1 min (before adblock + late 2.4 GHz), 89 MB at 7 min, 82 MB at 45 min (p9a: 106 MB at 36 min); SUnreclaim slab ~70 MB (NSS/ath11k). Overlay 2 %. Toolkit `o2 health` + `o2 config-backup` tested on this image (OK).
+- IPv6 address + /64 prefix sit on interface `wwan` itself (no wwan_6) -> DDNS ip_network 'wwan' is right.
+- Minor: `ubus call modem-diag mode_get` gave "No response" at 1 min uptime (boot-time AT lock); phase 2 raises the page wait to 15 s.
+
+## 2026-12-13 round p11a — phase 2 (modem monitor, Monitor page, DoT block, 464xlat off, DDNS off) — PASS, memory to watch
+- Kernel sha16 efc97694…; evidence `recon/p11a/`. Install/boot/return to stock as before (fb_fell=yes, env zeros fcd6bcb5).
+- suncomm-modemmon enabled + running; 41 history rows in 45 min; CA log caught two PCC swaps (n28 152670 <-> n78 627360/620736); modem 58 °C, SA n78 RSRP −103 SINR 16. monitor_get / monitor_test ("off or fields empty") / monitor_set refusals OK; Monitor page + menu served.
+- B1 rule active (4 nft lines for dport 853); B2 xlat interface present, auto 0, down; D5 ddns myddns_ipv6 = CHANGE_ME placeholders, enabled 0, not running.
+- AT pages: at 2 min uptime 1/3 mode_get answered (busy, no response); at 2.5 min 5/5 in 3–4 s; at 46 min 3/3. Boot-minute contention only.
+- Memory: MemAvailable 89 MB at 2 min, **64 MB at 46 min** (p10a 82, p9a 106); zram unused; tailscaled 41.5, dnsmasq 26.7, ModemManager 13.8 MB. Detailed breakdown (slab, tmpfs, RSS) added to round p12a.
+
+## 2026-12-13 round p12a — phase 3 (aim page, speed test, vnstat, VPN tools off, WoL, ttyd, MESH, Telegram commands off)
+- Kernel sha16 7336801f…; evidence `recon/p12a/`. First image check failed only on a wrong path in the check (ttyd is /usr/bin/ttyd); image unchanged.
+- OK: pbr disabled, wg present, Wi-Fi schedule lines commented, etherwake present, ttyd listens only on 192.168.100.1:7681 (@lan), Telegram commands 0 / method off, pages modem_aim / modem_monitor / vnstat2 served, MESH script present; 40-wps_ap exits 1 on a short press (no WPS in wpad-basic) so 50-suncomm-mesh runs.
+- Speed test: download 0.0 — Cloudflare `__down` answers **403 for 100 MB or more** (25 MB = 200). Fixed: up to 4 × 25 MB within 10 s; tested from router RAM: 141.7 down / 11.8 up / ping 30 ms.
+- vnstat: kernel wwan0 rx +91 MB during a 50 MB test (counters see the traffic), but `vnstat` showed 0 because the DB is only written every SaveInterval (60 min). Fixed: 15 min.
+- aim: "busy" when the monitor reads at the same second (2/3 OK). Fixed: wait up to 3 s.
+- Memory at 2 min: adblock reload at boot (sort 9 MB + /tmp list 15.8 MB) pushed MemAvailable to 51 MB and **25 MB went to zram swap** — zram absorbed the spike (E2 justified); 86 MB again a few minutes later. Overlay 20.0 MB (image bigger). E3 adblock trim stays the real fix.
+- Fix round p12b queued (build + round after p12a).
+
+## 2026-12-13 rounds p12b–p12d — phase 3 fix rounds (remote over Tailscale) — PASS
+- **p12b** (speed test 25 MB pieces, vnstat 15 min, aim wait 3 s): PASS. aim 6/6 late; 4 antenna paths −105…−110 dBm (healthy); speed test 100 / 15.7 Mbit/s; vnstat counting (156 MB); MemAvailable 62 MB at 46 min.
+- **p12c** (hard `timeout` around every microcom read + busy message names the holder): late aim 6/6 in ~1 s, info 4 s. At boot one aim call hung 30 s and held the AT lock. Cause: opening /dev/ttyUSB2 blocks ~1 min after a modem start, and the blocked reader kept the lock.
+- **p12d** (modem-ready gate): suncomm-modemmon waits until uptime 60 s, probes `AT` without the lock, then creates /tmp/modemmon/at.ready; LuCI AT calls refuse politely until then (or uptime ≥ 300 s). Evidence `recon/p12d/`.
+  - Boot: aim refused 10/10 from 91 s to 137 s uptime, each in 0–1 s (no hang, no lock held); "AT port ready after 142 s uptime"; info 7 s; monitor reading OK.
+  - After 46 min: aim 10/10 in 0–3 s; info 4 s; speed test 131.7 / 18.3 (boot: 144.5 / 17.5, ping 19–23 ms); MemAvailable 86 MB (boot) → 75 MB (46 min), 23 MB in zram.
+  - Clean exit: back on stock, black box copied, zeros env readback fcd6bcb5.
+- Phases 1–4 of POWERUSER_PLAN are now built and tested. Biggest remaining memory item: adblock list (E3).
+
+## 2026-12-13 06:50 — LIVE: router switched to OpenWrt (owner: "please switch to openwrt")
+- Stock web UI checked first (read-only): no slot/system switch; Upgrade page = "Firmware Update" only; stock /lib/upgrade/platform.sh flips BOOTCONFIG only inside a stock firmware upgrade.
+- Method = tested install method v2 (env boot; BOOTCONFIG never written): preflight `4.4.60 17 fcd6bcb5 0`, guarded ubiformat mtd16 rc=0 (image md5 50320b9e… = p12d), kernel read-back 0978304c… = build, env_install_v2 readback 7fdf7589, reboot. Evidence `recon/live1/`.
+- OpenWrt up 06:53:39 with data; suncomm-bootok 06:57:43 "boot confirmed: fb_count 1 -> 0"; selftest 20 PASS, 4 WARN (MemAvailable 84 MB, LAN ports no cable, root password still temporary default), 0 FAIL.
+- Router now stays on OpenWrt across restarts; 3 unconfirmed starts → stock by itself. Back to stock: `suncomm-switch stock`, then zeros env on stock.
+- 2026-12-13 (owner "proceed"): **Blocking categories page installed live** on the running OpenWrt (4 files to /overlay via cp, rpcd reload; `--allow-write` approved). `ubus call suncomm-adblock get` OK: 10 categories, current on = ads/trackers/phishing (adguard, adguard_tracking, certpl), 334 077 domains, dnsmasq 27.35 MB, MemAvailable 75 MB. Files are also in hardware/90-system (next build includes them).
+- 2026-12-13 band capability (read-only AT, live OpenWrt): `policy_band` (hardware) = LTE 1:2:3:4:5:7:8:12:13:14:17:18:19:20:25:26:28:29:30:32:34:38:39:40:41:42:43:46:48:66:71; NR SA and NSA 1:2:3:5:7:8:12:13:14:18:20:25:26:28:29:30:38:40:41:48:66:70:71:75:76:77:78:79; WCDMA 1:2:4:5:6:8:19. Current setting: mode_pref NR5G, nr5g_disable_mode 2 (NSA off), nr5g_band 28:78, nsa 0. `ue_capability_band` only mirrors the current allowed set → Bands page showed "28:78" / nothing. Fixed: rpcd reads policy_band (fallback ue_capability_band); PC tests 32/32 + 16/16 + fake-modem check. Live: CA PCC n78 627360 (RSRP −101, SINR 17) + SCC n28 152670.
+- 2026-12-13 Software page test (owner yes): `apk update` OK, 10 165 packages from snapshot feeds; the driver-store feed (alwaris86/suncomm-o2-pro-m01m43-openwrt, branch driver-store) answers **HTTP 404** (wrong repo name or branch not pushed). `apk add luci-theme-material` OK (1 package, overlay 580 KB → 864 KB). Compact Bands page v3 installed (md5 dbf8e334 = tree). Themes in the feed: bootstrap, footstrap (new), material.
+
+## 2026-12-13 08:20–08:34 — torrent/latency test; download SQM test sent the router back to stock (my mistake)
+- Owner asked for a torrent setup + test. Router-side latency test (`bloat.sh`, ping 1.1.1.1 under 4-stream download / 2-stream upload to Cloudflare), live OpenWrt over Tailscale:
+  - A (current: cake upload 20 Mbit dual-srchost nat ack-filter, download unshaped): idle 24–30 ms; download load 153–169 Mbit/s → avg 45 ms (max 64–114); upload load ~12 Mbit/s → 18–19 ms. **5G link has little bufferbloat.**
+  - B (upload 15 Mbit, temporary uci, not committed): same picture (upload 18 ms).
+  - C (download 130 Mbit ingress cake `nat dual-dsthost ingress` on ifb4wwan0, temporary): **all data stopped** → SSH/Tailscale lost.
+- Black box (`recon/live1_fall/`, boot_1): suncomm-diag "FREEZE: no data for about 20 s" at up 5550 s, R2 (mhi_wwan_mbim rebind + ifup) twice, then `fw_setenv fb_fell yes` + reboot → **stock 3.4.2** (08:28). Env now fb_fell=yes fb_count=0 (md5 d41a16b4); slot A + overlay intact. The safety design worked; the cause was my test.
+- Lessons: (1) every remote network change must arm an auto-revert first (`(sleep 90; uci revert sqm; /etc/init.d/sqm restart) &`); (2) ingress SQM (ifb redirect) on wwan0 breaks data on this NSS image — do not enable download shaping; (3) not needed anyway: latency under load is fine.
+- New-PC note: docker image `suncomm-tools-pro` is missing; black box extracted with `python:3.12` + `pip install ubi_reader` + liblzo2-dev.
+- 08:37 back to OpenWrt (owner approved the exact command): preflight `4.4.60 17 0`, env_install_v2 rc=0 readback 7fdf7589, reboot; OpenWrt 6.18.66 up 08:39 with data; overlay intact (blocking page, material theme), sqm unchanged (upload 20000, download 0); suncomm-bootok "boot confirmed: fb_count 1 -> 0", selftest 21 PASS 3 WARN 0 FAIL.
+- 2026-12-13 driver store: folder for live kernel b3e9469d (1164 kmods, signed with the image key) pushed to the public store repo alwaris86/suncomm-o2-pro-m01m43-openwrt branch driver-store (b176c9f, on top of b6c010c). Router `apk update`: no warning, 11 220 packages; simulated `apk add kmod-usb-storage` resolves. Note: the first push hung in Git Credential Manager because the URL lacked the username — use `https://alwaris86@github.com/...`.
+- Modem firmware (read-only AT): AT+CGMR `RM520NGLAAR01A06M4G`, AT+QGMR (full) `RM520NGLAAR01A06M4G_01.001.01.001`; LuCI shows only the short CGMR string (Status overview, AT console page).
+
+## 2026-12-13 — 5G frequency lock list (Cell lock page)
+- Built rpcd `freq_get` / `freq_set` / `freq_clear` (AT+QNWCFG "nr5g_earfcn_lock" = only these, "nr5g_pref_freq_list" = try first; value `N,arfcn:scs:arfcn:scs`, 1–32 entries, SCS 15/30/60/120/240; old value saved, 3-min auto-undo if no internet). Page: frequencies from the carrier log + in use, band and MHz worked out from the ARFCN, mode Off / Prefer / Lock.
+- PC test (docker, fake modem with memory): 15/15; old tests 32/32 + 16/16. UI harness: correct calls, Lock warns when an in-use frequency is unticked.
+- Installed live (md5 3820b93d / 8db7de94 / 22a7d1b1); live `freq_get`: lock 0, pref 0. Carrier log shows the main carrier switching between n78 620736 (3311 MHz), n78 627360 (3410 MHz) and sometimes n28 152670 as main.
+- Not yet done: the first real lock on the live modem (the value format comes from a forum example; the auto-undo covers a wrong format).
+
+## 2026-12-13 — frequency lock live tests + auto best frequency finder
+- Live: lock `3,620736:30:627360:30:152670:15` accepted, 0 % loss, kept past the 3-min check. Lock to 627360+n28 moved the main carrier within 20 s (no loss) → the lock really works; Prefer 620736+n28 also accepted (modem went back to 620736).
+- Speed by main carrier (two rounds each): n78 620736 (3311 MHz) 120/146 down, 18 up; n78 627360 (3410 MHz) 61/101 down, 10 up.
+- Built `suncomm-freqfinder` (optional, Normal/Auto) — PC test 20/20 + margin check; older tests 32/16/15 OK. Live runs: (1) 620736 85.3+16.6 vs 627360 67.4+7.6 → kept Prefer 620736; (2) with baseline: no lock 133.7+16.6 (=150), lock 620736 122.6+16.8, lock 627360 86.7+9.4 → own choice fastest, lists cleared. Internet OK all through both runs.
+- Afterwards the router went silent over Tailscale (REFLASH_LIST B14) — investigate when back.

@@ -7,7 +7,8 @@ No password is stored in this .py file.
 """
 import os, json, getpass
 
-CONFIG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "suncomm_settings.json")
+# ONE settings file for every tool (also toolkit/sc_*.py). SUNCOMM_SETTINGS can point to another file.
+CONFIG_FILE = os.environ.get("SUNCOMM_SETTINGS") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "suncomm_settings.json")
 
 DEFAULT = {
     "ROUTER_WIFI": "192.168.100.1",

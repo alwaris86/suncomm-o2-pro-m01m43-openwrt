@@ -1,0 +1,96 @@
+#!/bin/sh
+# suncomm-stock-import - copy two things from the Suncomm half of the flash ("rootfs_1"), READ-ONLY:
+#   wifi   Suncomm Wi-Fi names + passwords -> /tmp/suncomm-stock/wireless (RAM only, read by 99-suncomm-firstboot)
+#   board  Wi-Fi board data (radio tables) -> /lib/firmware/ath11k/{IPQ5018,QCN6122}/hw1.0/board-2.bin
+# Why: the public image ships no Suncomm/Qualcomm files and no personal data; the router takes them from its own
+# Suncomm half. board-2.bin = fixed 104-byte header (format name + "variant=Suncomm-O2") + Suncomm's bdwlan.bin,
+# byte-identical to the private build's files (checked on the PC 2026-12-10 against recon/bdf/out).
+# Suncomm's wifi_fw squashfs has XZ compressor options that Linux 6.x refuses ("squashfs image failed sanity check",
+# router + PC 2026-12-10), so it is NOT mounted: each bdwlan.bin sits at byte 131072 of an xz fragment block at a fixed
+# place in the volume (same volume in Suncomm 1.5.2 and 3.4.2, md5 20dbef33...). The block is read from the UBI volume,
+# decompressed with unxz (package xz-utils) and the file is used only if its sha256 matches.
+# Safety: refuses unless the kernel has rootfs_1 read-only (our DTS marks it read-only), attaches UBI read-only,
+# mounts the settings read-only, reads the Wi-Fi firmware volume, detaches again. Writes only to RAM (/tmp) and the OpenWrt overlay (/lib/firmware).
+# Usage: suncomm-stock-import [wifi] [board]   (none = both). Exit 0 = every part asked for is done.
+T=/tmp/suncomm-stock
+M=/tmp/suncomm-stock.mnt
+FW=/lib/firmware/ath11k
+log() { logger -t suncomm-stock-import "$*"; echo "$*"; }
+
+WIFI=0; BOARD=0
+[ $# -eq 0 ] && set -- wifi board
+for a in "$@"; do
+	case "$a" in wifi) WIFI=1 ;; board) BOARD=1 ;; *) echo "usage: $0 [wifi] [board]" >&2; exit 2 ;; esac
+done
+board_ok() { grep -q 'variant=Suncomm-O2' "$FW/$1/hw1.0/board-2.bin" 2>/dev/null; }
+[ $BOARD = 1 ] && board_ok IPQ5018 && board_ok QCN6122 && BOARD=0   # private build or done before
+[ $WIFI = 1 ] && [ -f $T/.wifi-done ] && WIFI=0
+[ $WIFI$BOARD = 00 ] && exit 0
+
+MTD=$(sed -n 's/^mtd\([0-9]*\): .* "rootfs_1"$/\1/p' /proc/mtd)
+[ -n "$MTD" ] || { log "REFUSE: no rootfs_1 partition"; exit 1; }
+FL=$(cat /sys/class/mtd/mtd$MTD/flags 2>/dev/null)
+[ -n "$FL" ] && [ $((FL & 0x400)) -eq 0 ] || { log "REFUSE: mtd$MTD (rootfs_1) is not read-only"; exit 1; }
+for d in /sys/class/ubi/ubi*; do
+	[ "$(cat $d/mtd_num 2>/dev/null)" = "$MTD" ] && { log "REFUSE: mtd$MTD is already attached"; exit 1; }
+done
+
+N=''
+cleanup() {
+	umount $M/data 2>/dev/null
+	[ -n "$N" ] && ubidetach -m "$MTD" 2>/dev/null
+	rm -f $T/bd.tmp; rmdir $M/data $M 2>/dev/null
+}
+trap cleanup EXIT
+OUT=$(ubiattach -m "$MTD" 2>&1) || { log "ubiattach mtd$MTD failed: $OUT"; exit 1; }
+N=$(echo "$OUT" | sed -n 's/^UBI device number \([0-9]*\).*/\1/p')
+[ -n "$N" ] || { log "ubiattach: no device number in: $OUT"; exit 1; }
+vol() { for v in /sys/class/ubi/ubi${N}_*; do [ "$(cat $v/name 2>/dev/null)" = "$1" ] && { echo "${v##*/}"; return 0; }; done; return 1; }
+mkdir -p $M/data $T; chmod 700 $T
+RC=0
+
+if [ $WIFI = 1 ]; then
+	if mount -t ubifs -o ro "ubi$N:rootfs_data" $M/data; then
+		if [ -s $M/data/upper/etc/config/wireless ]; then
+			cp $M/data/upper/etc/config/wireless $T/wireless; chmod 600 $T/wireless
+			log "Suncomm Wi-Fi settings copied to RAM"
+		else
+			log "Suncomm has no saved Wi-Fi settings (never changed there?)"
+		fi
+		touch $T/.wifi-done
+		umount $M/data
+	else
+		log "cannot mount the Suncomm settings (rootfs_data)"; RC=1
+	fi
+fi
+
+# board-2.bin header: "QCA-ATH11K-BOARD\0" + pad, board IE (id 0, len 0x2004c), name IE (id 0, len 57) + name + pad,
+# data IE (id 1, len 0x20000), then the 131072-byte board file
+mkboard() {
+	src=$1; dir=$FW/$2/hw1.0
+	[ "$(wc -c < "$src" 2>/dev/null)" = 131072 ] || { log "unexpected size: $src"; return 1; }
+	mkdir -p "$dir" || return 1
+	{ printf 'QCA-ATH11K-BOARD\000mmm'
+	  printf '\000\000\000\000\114\000\002\000'
+	  printf '\000\000\000\000\071\000\000\000'
+	  printf 'bus=ahb,qmi-chip-id=0,qmi-board-id=255,variant=Suncomm-O2mmm'
+	  printf '\001\000\000\000\000\000\002\000'
+	  cat "$src"; } > "$dir/board-2.bin.new" || return 1
+	[ "$(wc -c < "$dir/board-2.bin.new")" = 131176 ] || { rm -f "$dir/board-2.bin.new"; log "bad size for $2"; return 1; }
+	mv "$dir/board-2.bin.new" "$dir/board-2.bin" && log "Wi-Fi board data for $2 made from Suncomm's wifi_fw (sha256 checked)"
+}
+# $1 volume device, $2 block start, $3 compressed size, $4 sha256 of the 131072-byte file -> $T/bd.tmp
+cutbd() {
+	tail -c +$(($2 + 1)) "$1" | head -c "$3" | unxz 2>/dev/null | tail -c +131073 | head -c 131072 > $T/bd.tmp
+	[ "$(sha256sum < $T/bd.tmp | cut -d' ' -f1)" = "$4" ] || { log "board data in Suncomm's wifi_fw not as expected (other Suncomm version?)"; return 1; }
+}
+if [ $BOARD = 1 ]; then
+	V=$(vol wifi_fw)
+	if [ -z "$V" ]; then log "no Suncomm wifi_fw volume"; RC=1
+	elif ! command -v unxz >/dev/null; then log "unxz missing (package xz-utils)"; RC=1
+	else
+		{ cutbd /dev/$V 251426 5192 9b8db885ab59ab089b9c20477e9ce30324bc3ab1f917892b524ebe86bdc55489 && mkboard $T/bd.tmp IPQ5018; } || RC=1
+		{ cutbd /dev/$V 3664602 6520 355f23d209fed1c9d9bfc47f82ada67f3c896a1e4e80f1daa880a5a8b5d01012 && mkboard $T/bd.tmp QCN6122; } || RC=1
+	fi
+fi
+exit $RC

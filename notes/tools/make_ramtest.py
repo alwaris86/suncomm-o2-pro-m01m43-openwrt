@@ -21,8 +21,8 @@ import os, re, secrets, shutil, string, sys
 AUTO = '--auto' in sys.argv[1:]
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SRC = os.path.join(ROOT, 'notes', 'dts', 'ipq5018-suncomm-o2.dts')
-DST = os.path.join(ROOT, 'notes', 'dts', 'ipq5018-suncomm-o2.ramtest2.dts' if AUTO else 'ipq5018-suncomm-o2.ramtest.dts')
+SRC = os.path.join(ROOT, 'build', 'port', 'dts', 'ipq5018-suncomm-o2.dts')   # run hardware/assemble.py first
+DST = os.path.join(ROOT, 'hardware', '00-board', 'dts', 'variants', 'ipq5018-suncomm-o2.ramtest2.dts' if AUTO else 'ipq5018-suncomm-o2.ramtest.dts')
 KEYDIR = os.path.join(ROOT, 'recon', 'ramtest')            # Wi-Fi key file is shared by both variants
 PRIV = os.path.join(ROOT, 'recon', 'ramtest2' if AUTO else 'ramtest')
 SPARE = 'partition@80000'                                   # spare slot (stock mtd16 "rootfs_1", physical 0x80000)

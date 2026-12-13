@@ -19,10 +19,11 @@
 ---
 
 > [!IMPORTANT]
-> **Status: testing. There is no public download yet.**
-> OpenWrt runs every day on one real Suncomm O2 Pro (since December 2026) and passes the project's checks, but the
-> one-click installer and the first release are not published yet. This page explains what works today, how it was
-> tested, and how the install will work. Follow the project (Watch → Releases) to hear when the first release is out.
+> **Status: testing. There is no firmware download yet.**
+> OpenWrt is installed and in daily use on one real Suncomm O2 Pro since 13 December 2026 (Suncomm kept in the
+> other half of the flash) and passes the project's checks. The first pre-release, **v0.2.0**, contains the source,
+> patches, tools and documentation for developers; the firmware images and the one-click installer come with
+> **v1.0.0-rc1**. Follow the project (Watch → Releases) to hear when it is out.
 
 ## 📖 What is this?
 
@@ -52,6 +53,7 @@ Measured on a real router with real phones and laptops. "Stock" means the origin
 | Feature | Status | Result |
 |---|---|---|
 | 5G internet (Quectel RM520N-GL) | ✅ Works | **469–585 Mbit/s** on a phone over Wi-Fi (stock: 425 in the same spot)\* |
+| 5G tools (Modem menu) | ✅ Works | Band choice, 5G frequency lock list, cell lock, optional **auto best-frequency finder**, antenna aiming with colours and sound, signal monitor with alerts, SMS, AT console — all with a 3-minute automatic undo |
 | IPv6 | ✅ Works | Every home device gets a real public IPv6 address (stock: not possible) |
 | Wi-Fi 5 GHz | ✅ Works | Wi-Fi 6, 160 MHz, channel 128 (DFS). Available 1–2 minutes after start (radar check, required by law) |
 | Wi-Fi 2.4 GHz | ⚠️ Works, slower | ~44 Mbit/s close to the router in a crowded area; being investigated. Use 5 GHz for speed |
@@ -61,7 +63,7 @@ Measured on a real router with real phones and laptops. "Stock" means the origin
 | Lights and buttons | ✅ Works | Signal lights, logo light button, reset button |
 | Web page (LuCI) over HTTPS | ✅ Works | All 58 menu pages checked |
 | Apps (System → Software) | ✅ Works | ~10,000 apps from the official OpenWrt servers |
-| Extra drivers (kmod) | 🔶 Ready, not published | A signed driver store for the exact kernel is built; it goes online with the public release |
+| Extra drivers (kmod) | ✅ Works | Signed driver store online (1,164 drivers for the current build); *System → Software* installs them |
 | Ad blocking, encrypted DNS, traffic shaping (SQM), statistics, watchdog | ✅ Works | Ad blocking: ~331,000 blocked domains |
 | Tailscale remote access (with its own web page) | ✅ Works | Reach the router and the home network from anywhere |
 | Speed tuning page | ✅ Works | CPU speed (up to 1296 MHz), core balancing, packet bundling; 16/16 tests passed |
@@ -83,7 +85,8 @@ Measured on a real router with real phones and laptops. "Stock" means the origin
 - Power unplugged and plugged back in: internet back after ~1 minute; all settings and ad lists reloaded by themselves.
 - Temperature: 65–75 °C under full load (the chip's limit is 100 °C).
 - Automatic return to Suncomm proven live several times (3 failed starts → Suncomm starts by itself).
-- Dozens of test rounds from 2026-11-28 to 2026-12-09; full log in [notes/findings.md](notes/findings.md).
+- Installed and in daily family use since 13 December 2026 (Suncomm kept in the other half).
+- Dozens of test rounds from 2026-11-28 to 2026-12-13; full log in [notes/findings.md](notes/findings.md).
 
 </details>
 
@@ -99,6 +102,7 @@ Should you replace Suncomm's firmware with OpenWrt? An honest list.
 | 🌐 | **Real IPv6 for every device** | Not possible with Suncomm's firmware |
 | 🔒 | **Current security fixes** | Linux 6.18 and today's OpenWrt instead of a 2016 kernel and OpenWrt 15.05 |
 | 🧩 | **~10,000 free apps** | Install and remove them in the web page (*System → Software*) |
+| 📡 | **Control over your 5G** | Choose bands, lock to the best frequencies or let the router find the fastest one by itself; aim the antenna with live colours and sound |
 | 🛡️ | **Ad blocking for the whole home** | Adblock: ~331,000 ad and tracking domains blocked |
 | 🕵️ | **Private DNS** | Encrypted DNS (DNS over HTTPS) built in |
 | 🌍 | **Remote access** | Tailscale with its own page: reach the router and your home network from anywhere |
@@ -113,7 +117,7 @@ Should you replace Suncomm's firmware with OpenWrt? An honest list.
 
 | | Drawback | Details |
 |---|---|---|
-| 🧪 | **Still in testing** | Runs well on the developer's router, but no public release yet and few testers |
+| 🧪 | **Still in testing** | In daily use on the developer's router since 13 Dec 2026, but no firmware download yet and few testers |
 | 🏢 | **No official support** | Not supported by Suncomm, OpenWrt or your provider; may void the warranty or break your provider's terms |
 | 🔄 | **No Suncomm updates while installed** | A Suncomm update would erase OpenWrt (switch to Suncomm only; ask before updating) |
 | 🧭 | **Updates come from this project** | Official OpenWrt has no image for this router; the NSS accelerator uses a community version, not official OpenWrt |
@@ -203,12 +207,12 @@ The modem keeps its own identity and settings (stored inside the modem). OpenWrt
 <summary><b>Software in the image</b></summary>
 
 - **Base:** OpenWrt snapshot on the community NSS tree (kuncy7/openwrt-nss-edma, commit 413c855), Linux 6.18, target `qualcommax/ipq50xx`, aarch64.
-- **Project patches:** RTL8367S family-D support, headerless CPU port, WAN SerDes 1, RM520N-GL PCI ID (Quectel RM5xx profile), MHI ring and modem power fixes. See [notes/openwrt-port/](notes/openwrt-port/).
-- **Device tree:** [notes/dts/ipq5018-suncomm-o2.dts](notes/dts/ipq5018-suncomm-o2.dts).
+- **Project patches:** RTL8367S family-D support, headerless CPU port, WAN SerDes 1, RM520N-GL PCI ID (Quectel RM5xx profile), MHI ring and modem power fixes. Sorted per hardware part in [hardware/](hardware/) (each folder has a README with that part's settings).
+- **Device tree:** [hardware/](hardware/) (one folder per part; board file [hardware/00-board/dts/ipq5018-suncomm-o2.dts](hardware/00-board/dts/ipq5018-suncomm-o2.dts)).
 - **Apps included:** LuCI (HTTPS), ModemManager + modem status page, SQM (cake), Adblock, HTTPS DNS proxy, Statistics (collectd), Watchcat, Tailscale + its page, Speed tuning page, Firmware switch page, package manager (apk).
 - **Defaults:** GRO off on the modem link, receive work on core 1, flow offloading off (the NSS accelerator does it), 5 GHz channel 128 HE160, 2.4 GHz channel 6 HE20.
 - **Self-test:** `suncomm-selftest` checks ~24 items (LAN, Wi-Fi, 5G, IPv6, password, …).
-- **Build:** Docker-based, reproducible from a recorded commit: [notes/tools/docker/openwrt_build_nss.sh](notes/tools/docker/openwrt_build_nss.sh).
+- **Build:** Docker-based, reproducible from a recorded commit: [hardware/build_nss.sh](hardware/build_nss.sh) (assembles the parts, then runs [notes/tools/docker/openwrt_build_nss.sh](notes/tools/docker/openwrt_build_nss.sh)).
 
 </details>
 
@@ -235,6 +239,7 @@ The modem keeps its own identity and settings (stored inside the modem). OpenWrt
 | Document | For |
 |---|---|
 | [docs/STEP_BY_STEP.md](docs/STEP_BY_STEP.md) | Step-by-step guide for non-programmers |
+| [hardware/README.md](hardware/README.md) | Every hardware part: its settings, files, patches, and the free tools to read them |
 | [STATUS.md](STATUS.md) | Progress dashboard and the full pre-install checklist |
 | [docs/OVERVIEW.md](docs/OVERVIEW.md) | The project story in plain English, then the technical summary |
 | [docs/SAFETY.md](docs/SAFETY.md) | Safety rules and restore procedures |
