@@ -1575,3 +1575,21 @@ Remote round web5 (Tailscale): the router tested its own page through its web se
 - Speed by main carrier (two rounds each): n78 620736 (3311 MHz) 120/146 down, 18 up; n78 627360 (3410 MHz) 61/101 down, 10 up.
 - Built `suncomm-freqfinder` (optional, Normal/Auto) — PC test 20/20 + margin check; older tests 32/16/15 OK. Live runs: (1) 620736 85.3+16.6 vs 627360 67.4+7.6 → kept Prefer 620736; (2) with baseline: no lock 133.7+16.6 (=150), lock 620736 122.6+16.8, lock 627360 86.7+9.4 → own choice fastest, lists cleared. Internet OK all through both runs.
 - Afterwards the router went silent over Tailscale (REFLASH_LIST B14) — investigate when back.
+
+## 2026-12-13 — GitHub update + first pre-release v0.2.0 (owner request)
+- Private repo: README (daily use, 5G tools row, driver store online), CHANGELOG [0.2.0], RELEASES status, docs/releases/v0.2.0.md; privacy fixes in notes (owner name, an unrelated project name, PC user path).
+- Public copy re-made in F:\p-suncomm-public (fresh clone; identity = GitHub noreply) from `git archive main` (private/ + toolkit/ left out), scan clean (only known false positives), pushed main 329396c..13fe913.
+- Tag v0.2.0 on public main; GitHub **pre-release** v0.2.0 with `suncomm-o2-openwrt-port-v0.2.0.zip` (241 files, sha256 cde2ccc7…) + SHA256SUMS. **No firmware images** (they come with v1.0.0-rc1 per docs/RELEASES.md).
+
+## 2026-12-13 — rc1 decision (option B) + clean public image built and checked (owner: "proceed automatically until finish clean image")
+- Decision: v1.0.0-rc1 stays on today's OpenWrt main base (25.12 stable lacks the RTL8367S SGMII/HSGMII support); docs/RELEASES.md rule updated (rc on main + planned frozen app feed; stable port tried before final v1.0.0).
+- Build: `PUBLIC=1 bash hardware/build_nss.sh` (needs Python on PATH in Git Bash) → NSS BUILD OK 12:56, 0 driver failures; build guard "public: no private files". Copy kept in recon/openwrt_build_main/images_rc1_candidate_20261213 (sysupgrade 35.1 MB, factory.ubi 36.6 MB).
+- Own check (sysupgrade unpacked, 2350 files): no Tailscale state, no private keys (only public CA bundle + apk public keys), no owner name / Tailscale IP / MAC / provider IPv6 / private Wi-Fi key, no board-2 variant; root password empty (standard first login); Wi-Fi template unfilled (taken from the Suncomm half at first start). Today's features all inside (freq lock + finder, blocking categories, torrent rule, NCSI fix, Material + Footstrap).
+- Kernel fingerprint b3e9469d… = live router = published driver-store folder; apk public key md5 6325f2f2 = live router → store drivers accepted.
+- Not yet: real-router first start of the public image (needs PC on the router LAN or the F7 step, because a public image has no Tailscale identity → no remote access).
+
+## 2026-12-13 21:46–21:53 — F7 update rehearsal PASS (owner: "Yes apply the fix")
+- Found before updating: the first-start scripts re-applied first-install settings (hostname, LAN, modem, firewall, Wi-Fi from the Suncomm half, root password 'admin', watchcat, SQM) and 93-phase2 reset a real DDNS entry, 92-phase3 disabled pbr. Fixed: marker /etc/suncomm/installed (+ /lib/upgrade/keep.d/suncomm: /etc/suncomm/, /etc/suncomm-temppw.hash); update mode only enables services and moves the driver-store line to the new kernel. Container test 10/10. Rebuilt public image (c1b0aba4), rescanned clean.
+- Router prep: settings backup + overlay copy to recon/f7_update/; marker by hand; /etc/suncomm/ + temppw.hash added to /etc/sysupgrade.conf; `sysupgrade -T` OK; md5 of 17 flash areas (all but slot A).
+- `sysupgrade -v` 21:46:01 → back on Tailscale 21:48:28 (uptime 1 min) with the public image; fb_count 0 at 5 min; hostname/LAN/Wi-Fi/torrent/NCSI/adblock/driver-store/frequency preference kept; all services enabled; 17 flash areas identical; selftest 21 PASS / 3 WARN (lan1/lan2 no cable, temp password) / 0 FAIL.
+- Note: logger lines from uci-defaults run before logd, so "update with kept settings" is not in logread (expected).

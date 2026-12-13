@@ -13,7 +13,8 @@ if [ -f /etc/config/vnstat ]; then
 fi
 
 # B3: policy routing and WireGuard are installed but OFF until the owner configures a VPN
-[ -x /etc/init.d/pbr ] && { uci -q set pbr.config.enabled='0'; uci commit pbr; /etc/init.d/pbr disable; }
+# first install only: an update keeps the owner's choice (F7, 2026-12-13)
+[ ! -f /etc/suncomm/installed ] && [ -x /etc/init.d/pbr ] && { uci -q set pbr.config.enabled='0'; uci commit pbr; /etc/init.d/pbr disable; }
 
 # E5: Wi-Fi schedule, OFF. Remove the "#" in System -> Scheduled Tasks to switch Wi-Fi off at night.
 grep -q 'suncomm Wi-Fi schedule' /etc/crontabs/root 2>/dev/null || cat >> /etc/crontabs/root <<'CRON'

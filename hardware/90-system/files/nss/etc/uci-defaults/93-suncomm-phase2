@@ -30,7 +30,8 @@ uci -q get firewall.suncomm_block_dot >/dev/null || {
 # D5: Dynamic DNS ready with placeholders, OFF. Carrier NAT makes an IPv4 name useless, so only the IPv6 (AAAA)
 # example stays. The user fills in Services -> Dynamic DNS (provider, domain, token) and ticks Enabled. No ports
 # are opened by this.
-if [ -f /etc/config/ddns ] && [ "$(uci -q get ddns.myddns_ipv6.domain)" != CHANGE_ME.duckdns.org ]; then
+# first install only: after an update (marker kept) the owner's own DDNS entry stays as it is (F7, 2026-12-13)
+if [ ! -f /etc/suncomm/installed ] && [ -f /etc/config/ddns ] && [ "$(uci -q get ddns.myddns_ipv6.domain)" != CHANGE_ME.duckdns.org ]; then
 	uci -q delete ddns.myddns_ipv4
 	uci -q get ddns.myddns_ipv6 >/dev/null || uci set ddns.myddns_ipv6=service
 	uci set ddns.myddns_ipv6.enabled='0'

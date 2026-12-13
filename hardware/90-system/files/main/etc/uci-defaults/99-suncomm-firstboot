@@ -5,6 +5,38 @@
 # PUBLIC image (build PUBLIC=1): the placeholders stay; Wi-Fi name/password then come from the Suncomm half
 # (read-only, /usr/sbin/suncomm-stock-import), the ASUS entry is skipped.
 # Root password: temporary 'admin' (H9, the owner 2026-12-01); suncomm-selftest warns until the owner changes it.
+#
+# UPDATE with kept settings (sysupgrade, checklist F7, 2026-12-13): the owner's settings are already restored when this
+# runs, and /etc/suncomm/installed (kept by /lib/upgrade/keep.d/suncomm) says so. Then only services are switched on
+# and the driver store line follows the new kernel; no setting is overwritten.
+
+# driver store line for THIS kernel (replaces an older kernel's line after an update)
+store_feed() {
+	STORE=https://raw.githubusercontent.com/alwaris86/suncomm-o2-pro-m01m43-openwrt/driver-store
+	F=/etc/apk/repositories.d/customfeeds.list
+	VM=$(awk '/^P:kernel$/{f=1} f&&/^V:/{sub(/^V:[^~]*~/,""); sub(/-r[0-9]+$/,""); print; exit}' /lib/apk/db/installed)
+	[ -n "$VM" ] || return 0
+	grep -q "$STORE/$VM/" "$F" 2>/dev/null && return 0
+	[ -f "$F" ] && sed -i -e "\#$STORE/#d" -e '/Suncomm O2 Pro driver store/d' "$F"
+	echo "# Suncomm O2 Pro driver store (kernel $VM) - notes/openwrt-port/DRIVER_STORE.md" >> "$F"
+	echo "$STORE/$VM/packages.adb" >> "$F"
+}
+services_on() {
+	# init scripts enabled during this boot only run from the next boot on: start the ones needed now
+	[ -x /etc/init.d/suncomm-modem-pcie ] && { /etc/init.d/suncomm-modem-pcie enable; /etc/init.d/suncomm-modem-pcie start; }
+	[ -x /etc/init.d/signal-leds ] && /etc/init.d/signal-leds enable
+	[ -x /etc/init.d/wifi24-late ] && /etc/init.d/wifi24-late enable   # 2.4 GHz at 130 s uptime (T9b)
+	# boot confirmation for the U-Boot fallback counter (install design v2) + black box / auto return to stock
+	[ -x /etc/init.d/suncomm-bootok ] && { /etc/init.d/suncomm-bootok enable; /etc/init.d/suncomm-bootok start; }
+	[ -x /etc/init.d/suncomm-diag ] && { /etc/init.d/suncomm-diag enable; /etc/init.d/suncomm-diag start; }
+}
+if [ -f /etc/suncomm/installed ]; then
+	services_on
+	[ -n "$(uci -q get sqm.wwan)" ] && /etc/init.d/sqm enable
+	store_feed
+	logger -t suncomm-firstboot "update with kept settings: services enabled, settings left as they were"
+	exit 0
+fi
 
 # --- system ---------------------------------------------------------------------------------
 uci set system.@system[0].hostname='Suncomm-O2'
@@ -20,7 +52,6 @@ uci set network.globals.packet_steering='1'
 
 # --- 5G modem via ModemManager (PCIe, Quectel RM520N-GL 17cb:0308) ----------------------
 # modem late on PCIe? rescan first (DR11); enabled for every later boot (START 09, before the network)
-[ -x /etc/init.d/suncomm-modem-pcie ] && { /etc/init.d/suncomm-modem-pcie enable; /etc/init.d/suncomm-modem-pcie start; }
 MODEM=''
 for d in /sys/bus/pci/devices/*; do
 	[ "$(cat $d/vendor 2>/dev/null)" = "0x17cb" ] && [ "$(cat $d/device 2>/dev/null)" = "0x0308" ] && MODEM=$(readlink -f $d)
@@ -94,14 +125,8 @@ for r in $(uci show wireless | sed -n "s/^wireless\.\([^.]*\)=wifi-device$/\1/p"
 done
 uci commit wireless
 
-# --- front-panel signal lights (5G blue >= -105 dBm & SINR >= 10, else orange) -------------
-[ -x /etc/init.d/signal-leds ] && /etc/init.d/signal-leds enable
-# 2.4 GHz Wi-Fi starts at 130 s uptime (T9b: early 2.4 GHz start -> silent reset; proven runs 8-8e)
-[ -x /etc/init.d/wifi24-late ] && /etc/init.d/wifi24-late enable
-# boot confirmation for the U-Boot fallback counter (install design v2); also start it now, because
-# init scripts enabled during the first boot only run from the next boot on
-[ -x /etc/init.d/suncomm-bootok ] && { /etc/init.d/suncomm-bootok enable; /etc/init.d/suncomm-bootok start; }
-[ -x /etc/init.d/suncomm-diag ] && { /etc/init.d/suncomm-diag enable; /etc/init.d/suncomm-diag start; }   # black box: evidence on flash + auto return to stock on no data
+# --- services: modem PCIe rescan (DR11), signal lights, late 2.4 GHz, boot confirmation, black box ---------------
+services_on
 
 # --- connection watchdog (final-image README: restart the 5G link first, reboot only as last step)
 # The package default is a single "ping_reboot 6h 8.8.8.8". Found by the software smoke test S2, 2026-11-30.
@@ -165,12 +190,7 @@ fi
 # Official driver packages do not fit our kernel (vermagic differs); the store folder is named after the kernel
 # fingerprint, so an image can only ever see drivers built for its own kernel. Ordinary apps keep coming from
 # downloads.openwrt.org (distfeeds.list). Packages are signed with this build's key (/etc/apk/keys/public-key.pem).
-STORE=https://raw.githubusercontent.com/alwaris86/suncomm-o2-pro-m01m43-openwrt/driver-store
-VM=$(awk '/^P:kernel$/{f=1} f&&/^V:/{sub(/^V:[^~]*~/,""); sub(/-r[0-9]+$/,""); print; exit}' /lib/apk/db/installed)
-if [ -n "$VM" ] && ! grep -q "$STORE" /etc/apk/repositories.d/customfeeds.list 2>/dev/null; then
-	echo "# Suncomm O2 Pro driver store (kernel $VM) - notes/openwrt-port/DRIVER_STORE.md" >> /etc/apk/repositories.d/customfeeds.list
-	echo "$STORE/$VM/packages.adb" >> /etc/apk/repositories.d/customfeeds.list
-fi
+store_feed
 
 # --- web page: same as Suncomm (redirect_https=1): http://192.168.100.1 goes to https (the owner 2026-12-05) -------------
 uci -q set uhttpd.main.redirect_https='1' && uci commit uhttpd
@@ -183,4 +203,6 @@ admin
 # (the image has no mkpasswd; DR10 2026-12-05 showed the old check always said "changed")
 awk -F: '$1=="root"{print $2}' /etc/shadow > /etc/suncomm-temppw.hash; chmod 600 /etc/suncomm-temppw.hash
 
+# marker for later updates (kept by /lib/upgrade/keep.d/suncomm)
+mkdir -p /etc/suncomm && date '+%Y-%m-%d %H:%M first install' > /etc/suncomm/installed
 exit 0

@@ -47,9 +47,10 @@ Drivers (`kmod-*` packages) are built for one exact kernel and cannot be mixed b
 
 - Apps (VPN, ad-blocking, file sharing …) come from the **official OpenWrt servers**, exactly as on any other OpenWrt router.
 - OpenWrt updates them on its own schedule. You update them in *System → Software*.
-- **Before v1.0.0:** releases must be built on an OpenWrt **stable branch**, not on the development branch that the test images use today.
-  - Only then do the official apps match the firmware for a long time and receive security fixes.
-  - **To do:** move the project's patches to the stable branch's kernel and test again. This is the main remaining step before the first release.
+- **Release candidates (`v1.0.0-rc…`) are built on OpenWrt's development branch** (decided 2026-12-13). The stable branch 25.12 (Linux 6.12) lacks the switch-chip support this router needs (RTL8367S SGMII/HSGMII), which only exists in the development branch (Linux 6.18).
+  - Because the development branch's app servers change every day, an rc points to a **frozen copy of the apps that match it** (planned: published with the rc), so *System → Software* keeps working.
+  - Security fixes for apps then arrive with the next project release, not daily.
+- **Before the final v1.0.0:** try to move the project's patches to the stable branch (backport the switch support). If that works, v1.0.0 is built on stable and uses the official app servers directly.
 
 ## Support
 

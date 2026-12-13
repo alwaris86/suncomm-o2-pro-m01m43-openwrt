@@ -52,7 +52,7 @@ Status
 ![progress map](docs/status/progress.svg)
 
 **Engineering status:** see [docs/OVERVIEW.md](docs/OVERVIEW.md) and the research log [notes/findings.md](notes/findings.md). Full documentation: [docs/README.md](docs/README.md).
-**Pre-flash checklist:** 77 of 94 items done (sections A–K). Generated 2026-12-13 from
+**Pre-flash checklist:** 78 of 94 items done (sections A–K). Generated 2026-12-13 from
 `notes/PREFLASH_CHECKLIST.md` (✅ = ticked; ⏳/🔧/👤/❌ = open).
 
 ## Contents
@@ -139,14 +139,14 @@ Status
 - [x] **E11b** TTL rule active on the modem netdev: `nft list chain inet fw4 suncomm_ttl`; check the real modem netdev name (wwan0?) and adjust `oifname` if different; tcpdump on…
 - [ ] **E12** `sysupgrade -T` image check passes *(partly done)*
 
-## F. Install procedure — design v2 "env boot" (BOOTCONFIG never written; rehearsed live 2026-12-01) — 2/7
+## F. Install procedure — design v2 "env boot" (BOOTCONFIG never written; rehearsed live 2026-12-01) — 3/7
 - [ ] **F1** From stock 3.4.2: write the final squashfs factory UBI into slot A (physical 0x80000) with guards + read-back *(partly done)*
 - [ ] **F2** Write the start-up setting `env_install_v2` to 0:APPSBLENV (the only NOR write; BOOTCONFIG stays primaryboot 1 = stock) *(partly done)*
 - [ ] **F3** Reboot: OpenWrt starts from flash, confirms the boot; stock 3.4.2 untouched in slot B *(partly done)*
 - [x] **F4** Rollback: automatic after 3 unconfirmed starts or a damaged env (bootipq = stock); manual from OpenWrt: `fw_setenv fb_fell yes` + reboot
 - [x] **F5** Restore settings (Wi-Fi, Tailscale state, IPv6 method 1, TTL, flow offloading, 5G-only via `allowedmode 5g`)
 - [ ] **F6** After the install (the owner's yes): put the "Start OpenWrt" button on Suncomm (`python notes/tools/install_stock_switch.py --yes`, records the installed kernel… *(partly done)*
-- [ ] **F7** Before the first public release: rehearse an update with **sysupgrade** on the installed OpenWrt (slot A only; Suncomm slot B + U-Boot settings unchanged afterwards;… *(partly done)*
+- [x] **F7** Before the first public release: rehearse an update with **sysupgrade** on the installed OpenWrt (slot A only; Suncomm slot B + U-Boot settings unchanged afterwards;…
 
 ## H. Settings to carry over (collect from stock before flashing; secrets stay local) — 12/12
 - [x] **H1** Wi-Fi SSIDs, passwords, security, channels (2.4 ch 1 HE20 since 2026-11-29 stock change B; 5 GHz ch 128 HE160)

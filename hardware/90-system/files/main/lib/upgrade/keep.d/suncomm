@@ -1,0 +1,3 @@
+# Suncomm O2 Pro: kept by OpenWrt updates (sysupgrade with "keep settings"), F7 2026-12-13
+/etc/suncomm/
+/etc/suncomm-temppw.hash

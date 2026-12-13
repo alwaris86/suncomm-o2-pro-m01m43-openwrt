@@ -70,7 +70,7 @@ Measured on a real router with real phones and laptops. "Stock" means the origin
 | Firmware switch page | ✅ Works | One click to start Suncomm again |
 | Bandwidth Monitor (per-device usage) | ❌ Not available | The NSS accelerator bypasses the counters it needs; removed from the image |
 | CPU above 1296 MHz | ❌ No | 1392 MHz froze the chip in 3 of 3 tries; 1296 MHz is the safe limit |
-| Updating from OpenWrt's own "Flash firmware" page | 🔶 Not yet rehearsed | Updates use the project's guarded method until this is tested |
+| Updating from OpenWrt's own "Flash firmware" page | ✅ Works | Rehearsed 2026-12-13: settings and remote access kept, Suncomm half and boot settings untouched (checked bit for bit) |
 | Suncomm firmware updates while OpenWrt is installed | ❌ Don't | A Suncomm update overwrites the OpenWrt slot (see below) |
 
 > \* **About the speed figures:** measured on one router, with one SIM and provider, at one home in Malaysia, in December 2026.
@@ -125,7 +125,6 @@ Should you replace Suncomm's firmware with OpenWrt? An honest list.
 | 🔌 | **LAN sockets not yet tested with a cable** | The switch chip works (proven with the WAN socket); a cable test is pending |
 | 📉 | **No per-device data usage page** | Bandwidth Monitor can't count traffic that goes through the NSS accelerator |
 | 🔧 | **Drivers only from this project** | Extra kernel drivers must match the exact build; they come from the project's driver store, not from OpenWrt |
-| 🆕 | **Updates inside OpenWrt not rehearsed yet** | Don't use *Flash new firmware* until the project says it is tested |
 | 📝 | **Some setup by hand** | Change the default password, set country and APN yourself; settings don't copy over from Suncomm |
 | 🧠 | **Some technical comfort needed** | Following steps, reading messages, keeping backups |
 | 📱 | **Suncomm-only features are gone while OpenWrt runs** | Suncomm's own web pages and its mesh pairing button |
