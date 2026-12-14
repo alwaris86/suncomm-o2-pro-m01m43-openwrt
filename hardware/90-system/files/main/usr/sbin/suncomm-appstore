@@ -1,0 +1,51 @@
+#!/bin/sh
+# Suncomm O2 Pro app store (notes/openwrt-port/APP_STORE.md)
+#   suncomm-appstore status   which app sources are on, and whether the system parts are locked
+#   suncomm-appstore frozen   (default) apps only from our app store: built from the SAME sources as this image
+#   suncomm-appstore daily    also OpenWrt's daily store (newest apps, at your own risk; system parts stay locked)
+#   suncomm-appstore apply    first start / after an update: app store line, chosen mode, lock (run by uci-defaults)
+# The lock: every package that came with the image is pinned to its exact version in /etc/apk/world, so "upgrade all"
+# cannot replace the kernel or system parts with versions made for another build (found 2026-12-14: 35 "upgradable"
+# incl. kernel). Installing a new app still works; one that needs newer system parts is refused instead of breaking.
+STORE=https://raw.githubusercontent.com/alwaris86/suncomm-o2-pro-m01m43-openwrt/app-store
+CUSTOM=/etc/apk/repositories.d/customfeeds.list
+DIST=/etc/apk/repositories.d/distfeeds.list
+DAILY=/etc/suncomm/appstore.daily          # kept over updates (/lib/upgrade/keep.d/suncomm keeps /etc/suncomm/)
+WORLD=/etc/apk/world
+ID=$(cat /etc/suncomm-appstore.id 2>/dev/null)
+MARK='# suncomm-appstore off: '
+
+store_line() {
+	[ -n "$ID" ] || return 0
+	grep -q "$STORE/$ID/" "$CUSTOM" 2>/dev/null && return 0
+	[ -f "$CUSTOM" ] && sed -i -e "\#$STORE/#d" -e '/Suncomm O2 Pro app store/d' "$CUSTOM"
+	echo "# Suncomm O2 Pro app store (apps built with this image, $ID) - suncomm-appstore" >> "$CUSTOM"
+	echo "$STORE/$ID/packages.adb" >> "$CUSTOM"
+}
+daily_off() { [ -f "$DIST" ] && sed -i "s|^\(https\?://\)|$MARK\1|" "$DIST"; }
+# the image lists an OpenWrt "nss" feed that does not exist on downloads.openwrt.org (its packages are in our app store):
+# keep it off in both modes, so "Update lists" / upgrades do not stop on an unavailable repository
+daily_on()  { [ -f "$DIST" ] && sed -i -e "s|^$MARK||" -e "s|^\(https\?://.*/nss/packages.adb\)|$MARK\1|" "$DIST"; }
+lock() {   # name -> name=<installed version>, for every world entry that is installed and not yet pinned
+	[ -f "$WORLD" ] || return 0
+	awk 'FNR==NR { if (/^P:/) p=substr($0,3); else if (/^V:/) v[p]=substr($0,3); next }
+	     { n=$0; sub(/[<>=~].*/, "", n) } (n in v) && $0 == n { print n "=" v[n]; next } { print }' \
+		/lib/apk/db/installed "$WORLD" > "$WORLD.new" && [ -s "$WORLD.new" ] && mv "$WORLD.new" "$WORLD"
+	rm -f "$WORLD.new"
+}
+status() {
+	echo "app store: $( [ -n "$ID" ] && grep -q "$STORE/$ID/" "$CUSTOM" 2>/dev/null && echo "on ($ID)" || echo off)"
+	echo "OpenWrt daily store: $( grep -q '^https\?://' "$DIST" 2>/dev/null && echo on || echo off)"
+	echo "locked system parts: $(grep -c '=' "$WORLD" 2>/dev/null) of $(grep -c . "$WORLD" 2>/dev/null)"
+	echo "kernel: $(grep '^kernel' "$WORLD" 2>/dev/null)"
+}
+
+case "$1" in
+apply)  store_line; if [ -f "$DAILY" ]; then daily_on; else daily_off; fi; lock
+	logger -t suncomm-appstore "app store $ID, daily store $([ -f "$DAILY" ] && echo on || echo off), locked $(grep -c '=' "$WORLD") parts" ;;
+frozen) rm -f "$DAILY"; daily_off; lock; echo "OK: apps only from the app store made for this image"; status ;;
+daily)  mkdir -p /etc/suncomm; touch "$DAILY"; daily_on; lock
+	echo "OK: OpenWrt's daily store is on as well (newest apps, at your own risk). System parts stay locked."; status ;;
+status) status ;;
+*) echo "usage: suncomm-appstore status | frozen | daily"; exit 2 ;;
+esac

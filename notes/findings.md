@@ -1616,3 +1616,12 @@ Remote round web5 (Tailscale): the router tested its own page through its web se
 - Reinstall from the as-bought state with `--settings` (the new-owner path): OpenWrt in 88 s, start confirmed, selftest 21/3/0, data OK, preference kept.
 - Flash outside the two firmware slots identical to before (incl. APPSBLENV fcc59cae after bootok). mtd2 (Suncomm slot B) changed only because Suncomm ran (its own overlay writes).
 - Fixed after the run: paramiko printed a traceback while the router restarted (logger silenced); step numbers [2]/[3] in order. PC test still 24/24.
+
+## 2026-12-14 App store (frozen feed) + system lock
+- Owner asked for "latest working sources" for apps. Built the first app store from the image's own frozen tree
+  (r0-5b38de0, feeds 2c56e735): 494 packages, 200 MB, 0 failed, kernel fingerprint unchanged; published as branch `app-store`
+  of the public repo. Details: notes/openwrt-port/APP_STORE.md.
+- New router tool `suncomm-appstore` (in the next image): adds the app store, locks the 333 image packages to their versions
+  (emulated test: "upgrade all" 34 → 0 replaced system parts), keeps OpenWrt's daily store off unless chosen, and always
+  disables the nonexistent `nss` feed line.
+- Live check read-only: signature trusted, 7/7 sample apps resolve, upgrade-all from the app store = nothing.

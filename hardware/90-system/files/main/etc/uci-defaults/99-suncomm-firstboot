@@ -34,6 +34,7 @@ if [ -f /etc/suncomm/installed ]; then
 	services_on
 	[ -n "$(uci -q get sqm.wwan)" ] && /etc/init.d/sqm enable
 	store_feed
+	[ -x /usr/sbin/suncomm-appstore ] && /usr/sbin/suncomm-appstore apply
 	logger -t suncomm-firstboot "update with kept settings: services enabled, settings left as they were"
 	exit 0
 fi
@@ -191,6 +192,7 @@ fi
 # fingerprint, so an image can only ever see drivers built for its own kernel. Ordinary apps keep coming from
 # downloads.openwrt.org (distfeeds.list). Packages are signed with this build's key (/etc/apk/keys/public-key.pem).
 store_feed
+[ -x /usr/sbin/suncomm-appstore ] && /usr/sbin/suncomm-appstore apply   # app store line, daily store off, lock
 
 # --- web page: same as Suncomm (redirect_https=1): http://192.168.100.1 goes to https (the owner 2026-12-05) -------------
 uci -q set uhttpd.main.redirect_https='1' && uci commit uhttpd

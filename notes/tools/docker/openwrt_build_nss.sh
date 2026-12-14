@@ -99,6 +99,8 @@ if [ -z "${LOADTEST:-}${OCTEST:-}${WEBTEST:-}" ]; then rm -f files/etc/suncomm-l
 if [ -n "${WEBTEST:-}" ]; then touch files/etc/suncomm-webtest.auto; mkdir -p files/etc/rc.d; ln -sf ../init.d/suncomm-webtest files/etc/rc.d/S99suncomm-webtest; else rm -f files/etc/suncomm-webtest.auto files/etc/rc.d/S99suncomm-webtest files/etc/init.d/suncomm-webtest files/usr/sbin/suncomm-webtest; fi
 if [ -n "${OCTEST:-}" ]; then touch files/etc/suncomm-octest.auto; mkdir -p files/etc/rc.d; ln -sf ../init.d/suncomm-octest files/etc/rc.d/S99suncomm-octest; else rm -f files/etc/suncomm-octest.auto files/etc/rc.d/S99suncomm-octest files/etc/init.d/suncomm-octest files/usr/sbin/suncomm-octest; fi
 mkdir -p files/etc/rc.d; ln -sf ../init.d/suncomm-modem-awake files/etc/rc.d/S11suncomm-modem-awake; ln -sf ../init.d/suncomm-tune files/etc/rc.d/S99suncomm-tune   # web page Network -> Speed tuning (2026-12-07)   # nss2: modem runtime PM off at boot
+# app store id (2026-12-14): tree revision + hash of the feed commits = folder of the matching app store (build_appstore.sh)
+echo "$(./scripts/getver.sh)-$(for f in feeds/*/; do git -C "$f" rev-parse HEAD 2>/dev/null; done | sha256sum | cut -c1-8)" > files/etc/suncomm-appstore.id
 echo "Suncomm O2 NSS $(date +%Y-%m-%d)${PUBLIC:+ (public)}${LOADTEST:+ (test)}${OCTEST:+ (overclock test)}${WEBTEST:+ (web test)}" > files/etc/suncomm-build   # version label (owner 2026-12-08)
 chmod 755 files/etc/init.d/* files/usr/sbin/* files/usr/libexec/rpcd/* 2>/dev/null || true
 log "first boot: flow_offloading=$(grep -o "flow_offloading='[01]'" files/etc/uci-defaults/99-suncomm-firstboot) nss preset=$(grep -c "topology 'lan-trunk'" files/etc/config/nss)"

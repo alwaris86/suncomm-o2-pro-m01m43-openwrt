@@ -237,3 +237,8 @@ Grouped by theme. All are PC-only design for now — no router changes until eac
 - Suncomm-side "Start OpenWrt" button (`suncomm-start-openwrt`): its kernel fingerprint (recorded at install) goes stale after an OpenWrt sysupgrade → make it accept any OpenWrt (volumes kernel+rootfs + our fb_owrt line), or let the installer refresh it.
 - Installer: support Suncomm running from slot A (needs a second env block that boots OpenWrt from mtd17 @0x3e80000; QEMU + live rehearsal first).
 - Installer: optional step to put the "Start OpenWrt" button into Suncomm (install_stock_switch.py) at install time.
+
+## 2026-12-14 — app store check (owner: "can we get latest working sources?")
+- Read-only test on the live public image (r0-5b38de0, built 2026-12-13): `apk update` OK (11,222 packages), 8/8 sample apps resolve (python3-light, luci-app-acme, nano, tcpdump, ttyd, wol, curl, htop) without replacing core libraries.
+- Risk found: `apk list --upgradable` = 35, incl. **kernel 6.18.66 → 6.18.67**, procd, libuci, libcap. "Upgrade all" (LuCI or `apk upgrade`) would mix newer system parts into the image and drivers for another kernel → could break the router. Fix for the next image: pin the kernel and the image's base packages in /etc/apk/world (`kernel=<exact>`), and a warning on the Software page.
+- Plan proposed to the owner: "latest working sources" = rolling rebuild (e.g. monthly): newest OpenWrt main → build → auto test loop → release image + its own frozen feed (curated apps built from the SAME source, signed like the driver store) + driver store. Between rebuilds the frozen feed always matches; the official snapshot feed stays as optional "newest apps, at your own risk".
