@@ -23,6 +23,7 @@ Status: **LIVE-FIX** = already changed by hand on the running router (lost if th
 | A12 | **Live image replaced by the clean public image** (rc1 candidate b, sysupgrade sha256 c1b0aba4…, build 2026-12-13 13:44) with `sysupgrade` keep-settings = F7 rehearsal PASS. All earlier A-items are now inside the image (A6 themes too); settings kept from the overlay. Before-copies on PC: recon/f7_update/ (settings backup, overlay copy, mtd md5 before/after) | whole slot A | hardware/ (commit 6f080c8) | 2026-12-13 21:46 |
 
 - **A13 (2026-12-14 07:22–07:55) installer rehearsal:** switch to Suncomm → `suncomm_install_openwrt.py --install --settings` → uninstall → reinstall from the as-bought state with settings. PASS; router back on the same public image with all settings; flash outside the firmware slots unchanged.
+- **A14 (2026-12-14 10:26–10:33) app store + system lock image:** public image "Suncomm O2 NSS 2026-12-14 (public)" (rc1 candidate 2026-12-14, sysupgrade sha256 7c128b30…, same kernel b3e9469d and same 333 packages as A12) installed with `sysupgrade` keep-settings. `suncomm-appstore apply` ran at the first start: app store on (r0-5b38de0-2c56e735), daily store off, 333/333 system parts locked. `apk update` clean (1677 packages, no unavailable-repo error = B3 settled), "upgrade all" = nothing, apps + drivers still install. Boot confirmed 10:32:56, selftest 21/3/0, flash outside slot A identical. Before-copies: recon/appstore_update/.
 
 ## B. Issues found, to fix or check
 

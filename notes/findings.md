@@ -1625,3 +1625,8 @@ Remote round web5 (Tailscale): the router tested its own page through its web se
   (emulated test: "upgrade all" 34 → 0 replaced system parts), keeps OpenWrt's daily store off unless chosen, and always
   disables the nonexistent `nss` feed line.
 - Live check read-only: signature trusted, 7/7 sample apps resolve, upgrade-all from the app store = nothing.
+
+## 2026-12-14 10:26–10:33 — app store + lock image live (owner: "Yes proceed with the new build")
+- `PUBLIC=1 bash hardware/build_nss.sh` → NSS BUILD OK (guard: no private files); copy recon/openwrt_build_main/images_rc1_candidate_20261214 (sysupgrade md5 74dbce16…, sha256 7c128b30…). Same kernel b3e9469d and the same 333 packages/versions as the live image (manifest identical); store id r0-5b38de0-2c56e735 = the published app-store folder. Own check of the unpacked image: suncomm-appstore + both firstboot hooks inside, no Tailscale state, root password empty; private-word hits were only "MistyRose", "Rosetta" (usb.ids) and a package author's name.
+- Before: settings backup (68 entries) + 18 flash md5 → recon/appstore_update/; `sysupgrade -T` OK; `sysupgrade -v` 10:26:52 → back on Tailscale 10:29:13.
+- After: `suncomm-appstore status` = app store on, daily store off, 333/333 locked; hostname/Tailscale/marker kept; `apk update` clean (1677 packages: driver store + app store); `apk upgrade --simulate` = nothing; luci-app-acme, nano, luci-app-samba4, kmod-usb-storage resolve. Boot confirmed 10:32:56 (fb_count 1 → 0), selftest 21/3/0; flash identical to before except slot A (APPSBLENV back to fcc59cae after the confirmation).
