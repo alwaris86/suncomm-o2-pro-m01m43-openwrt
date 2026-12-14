@@ -40,3 +40,16 @@ About monthly: newest OpenWrt sources → image build → `build_appstore.sh` �
   `upgrade --simulate` with only the app store: **nothing to upgrade**.
 - The live image does not have `suncomm-appstore` yet: the store line and the lock arrive with the next image build
   (or a live apply, only with the owner's yes).
+
+## Web page + self-repairing lock (2026-12-14, owner: "proceed with switch, can put in next release too")
+- **System → App store** (`view/suncomm/appstore.js`): shows both stores and the lock; one button turns OpenWrt's daily store on
+  (with a warning first) or off. Afterwards press "Update lists" on the Software page.
+- **Gap found and fixed:** `apk add procd` (what "Install" on the Software page runs) changed nothing but dropped the version of
+  that part from `/etc/apk/world`; the next "upgrade all" with the daily store on would then have replaced it. `apply` now writes
+  an apk hook (`/etc/apk/commit_hooks.d/suncomm-appstore`, post-commit → `relock`) that puts the lock back after every apk action.
+- Only packages that came with the image (`/rom/etc/apk/world`) are locked; apps added by the user stay updatable (before, switching
+  locked those too).
+- Not covered: someone who asks for another version on purpose on the command line (`apk add procd=<newer>`, `apk add -u procd`).
+- PC test: `bash notes/tools/appstore_test/run.sh <image folder>` = 24 tool checks + 10 browser checks (real LuCI of the image in an
+  emulated container). Run it for every release.
+- **In the source, not in an image yet:** images_rc1_candidate_20261214 was built before this; rc1 needs a new build.

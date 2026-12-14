@@ -62,7 +62,7 @@ Measured on a real router with real phones and laptops. "Stock" means the origin
 | LAN sockets 1 and 2 | 🔶 Not yet tested with a cable | The switch chip works; a cable test is still to be done |
 | Lights and buttons | ✅ Works | Signal lights, logo light button, reset button |
 | Web page (LuCI) over HTTPS | ✅ Works | All 58 menu pages checked |
-| Apps (System → Software) | ✅ Works | ~10,000 apps from the official OpenWrt servers |
+| Apps (System → Software) | ✅ Works | Own app store (494 packages) built together with the firmware; OpenWrt's daily store (~10,000 apps) is an optional switch in *System → App store* |
 | Extra drivers (kmod) | ✅ Works | Signed driver store online (1,164 drivers for the current build); *System → Software* installs them |
 | Ad blocking, encrypted DNS, traffic shaping (SQM), statistics, watchdog | ✅ Works | Ad blocking: ~331,000 blocked domains |
 | Tailscale remote access (with its own web page) | ✅ Works | Reach the router and the home network from anywhere |
@@ -101,7 +101,7 @@ Should you replace Suncomm's firmware with OpenWrt? An honest list.
 | 🚀 | **Faster 5G on your devices** | 469–585 Mbit/s on a phone vs 425 with Suncomm, same place and SIM\* |
 | 🌐 | **Real IPv6 for every device** | Not possible with Suncomm's firmware |
 | 🔒 | **Current security fixes** | Linux 6.18 and today's OpenWrt instead of a 2016 kernel and OpenWrt 15.05 |
-| 🧩 | **~10,000 free apps** | Install and remove them in the web page (*System → Software*) |
+| 🧩 | **Free apps** | Our own store, made to fit this firmware (*System → Software*). Want more? Switch on OpenWrt's daily store with ~10,000 apps, at your own risk (*System → App store*) |
 | 📡 | **Control over your 5G** | Choose bands, lock to the best frequencies or let the router find the fastest one by itself; aim the antenna with live colours and sound |
 | 🛡️ | **Ad blocking for the whole home** | Adblock: ~331,000 ad and tracking domains blocked |
 | 🕵️ | **Private DNS** | Encrypted DNS (DNS over HTTPS) built in |

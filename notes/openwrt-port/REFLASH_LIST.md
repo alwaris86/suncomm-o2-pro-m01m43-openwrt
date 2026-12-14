@@ -24,6 +24,7 @@ Status: **LIVE-FIX** = already changed by hand on the running router (lost if th
 
 - **A13 (2026-12-14 07:22–07:55) installer rehearsal:** switch to Suncomm → `suncomm_install_openwrt.py --install --settings` → uninstall → reinstall from the as-bought state with settings. PASS; router back on the same public image with all settings; flash outside the firmware slots unchanged.
 - **A14 (2026-12-14 10:26–10:33) app store + system lock image:** public image "Suncomm O2 NSS 2026-12-14 (public)" (rc1 candidate 2026-12-14, sysupgrade sha256 7c128b30…, same kernel b3e9469d and same 333 packages as A12) installed with `sysupgrade` keep-settings. `suncomm-appstore apply` ran at the first start: app store on (r0-5b38de0-2c56e735), daily store off, 333/333 system parts locked. `apk update` clean (1677 packages, no unavailable-repo error = B3 settled), "upgrade all" = nothing, apps + drivers still install. Boot confirmed 10:32:56, selftest 21/3/0, flash outside slot A identical. Before-copies: recon/appstore_update/.
+- **A15 (2026-12-14 12:09) App store page + self-repairing lock:** System → App store (daily store on/off), installed live without a restart: /usr/sbin/suncomm-appstore (md5 02e68305), view/suncomm/appstore.js (6da12233), menu (cb63a3a9), acl (5121cc7d), hook /etc/apk/commit_hooks.d/suncomm-appstore (written by `apply`). Source: hardware/90-system/files/main → inside the next image. Live on/off test OK, left **off**. Old script + world file: /root/bak_appstore.
 
 ## B. Issues found, to fix or check
 

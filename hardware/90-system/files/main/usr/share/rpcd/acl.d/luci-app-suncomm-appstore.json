@@ -1,0 +1,18 @@
+{
+	"luci-app-suncomm-appstore": {
+		"description": "Suncomm O2 Pro: show the app sources, and switch OpenWrt's daily store on or off",
+		"read": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/sbin/suncomm-appstore status": [ "exec" ]
+			}
+		},
+		"write": {
+			"cgi-io": [ "exec" ],
+			"file": {
+				"/usr/sbin/suncomm-appstore daily": [ "exec" ],
+				"/usr/sbin/suncomm-appstore frozen": [ "exec" ]
+			}
+		}
+	}
+}

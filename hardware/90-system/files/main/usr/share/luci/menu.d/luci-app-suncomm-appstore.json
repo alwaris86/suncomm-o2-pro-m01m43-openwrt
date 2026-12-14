@@ -1,0 +1,13 @@
+{
+	"admin/system/suncomm_appstore": {
+		"title": "App store",
+		"order": 31,
+		"action": {
+			"type": "view",
+			"path": "suncomm/appstore"
+		},
+		"depends": {
+			"acl": [ "luci-app-suncomm-appstore" ]
+		}
+	}
+}

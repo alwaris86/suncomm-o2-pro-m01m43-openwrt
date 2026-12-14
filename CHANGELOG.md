@@ -3,6 +3,12 @@
 All notable changes of the Suncomm O2 Pro → OpenWrt port. Dates are Malaysia time (UTC+8).
 Details and evidence: [docs/TIMELINE.md](docs/TIMELINE.md), [notes/findings.md](notes/findings.md).
 
+## [Unreleased] — for v1.0.0-rc1
+
+- **Own app store**: 494 packages built from the same sources as the firmware (branch `app-store`), used automatically.
+- **System parts locked**: "upgrade all" cannot replace the kernel or system parts; the lock repairs itself after every install.
+- **New page System → App store**: shows the app sources and the lock; switches OpenWrt's daily store on or off (default off; choice kept over updates).
+
 ## [0.2.0] — 2026-12-13 — pre-release: OpenWrt in daily use (no flashable firmware yet)
 
 ### Proven on the real router
