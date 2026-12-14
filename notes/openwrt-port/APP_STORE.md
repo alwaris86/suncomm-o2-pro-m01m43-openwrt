@@ -52,4 +52,4 @@ About monthly: newest OpenWrt sources → image build → `build_appstore.sh` �
 - Not covered: someone who asks for another version on purpose on the command line (`apk add procd=<newer>`, `apk add -u procd`).
 - PC test: `bash notes/tools/appstore_test/run.sh <image folder>` = 24 tool checks + 10 browser checks (real LuCI of the image in an
   emulated container). Run it for every release.
-- **In the source, not in an image yet:** images_rc1_candidate_20261214 was built before this; rc1 needs a new build.
+- In the image since rc1 candidate 2026-12-14b (images_rc1_candidate_20261214b, live since 2026-12-14 13:03; the daily-store choice survived that update).

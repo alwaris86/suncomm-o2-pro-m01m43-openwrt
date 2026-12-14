@@ -1635,3 +1635,10 @@ Remote round web5 (Tailscale): the router tested its own page through its web se
 - Owner: "proceed with switch, can put in next release too". New page System → App store; details and the lock gap (`apk add <system part>` drops its pin; fixed with an apk post-commit hook) in notes/openwrt-port/APP_STORE.md.
 - PC: 24/24 tool checks, 10/10 browser checks. Live: daily on → 11 279 packages, "upgrade all" (simulated) = nothing, lock restored after `install procd`; off → 1 677 packages, world file identical to before. Web login has access to the three commands. Left off.
 - Selftest 20 PASS / 4 WARN / 0 FAIL: the extra WARN is free RAM 87 MB (usual range, REFLASH_LIST B5), the others as before (lan1/lan2 no cable, temporary password).
+
+## 2026-12-14 13:00–13:06 — rc1 candidate 2026-12-14b live (owner: "yes proceed with the new release build")
+- Public build OK; copy images_rc1_candidate_20261214b (sysupgrade sha256 0b4bd1ae…). Against the morning image: same 333 packages/versions and kernel fingerprint; new = App store page + new suncomm-appstore; kernel and qca-nss-netlink.ko rebuilt (binary differs, so builds are not byte-for-byte reproducible). Privacy check clean. PC tests on this image 24/24 + 10/10.
+- `sysupgrade` keep-settings 13:00:36 → back 13:03:00. Daily store was switched on before the update and was still on after it; "upgrade all" (simulated) = nothing; lock repair OK; switched back off.
+- Boot confirmed, selftest 21/3/0, no kernel errors, 18 flash areas identical except slot A. system/network/wireless/firewall/dhcp settings identical. (A compare within the first ~130 s shows wireless as changed: wifi24-late holds 2.4 GHz back on purpose, then restores the setting.)
+- Both images carry the same label "Suncomm O2 NSS 2026-12-14 (public)"; tell them apart by the sysupgrade sha256 or the App store page.
+- Still before publishing rc1: the owner's go for the release page; LAN1/LAN2 cable test.
