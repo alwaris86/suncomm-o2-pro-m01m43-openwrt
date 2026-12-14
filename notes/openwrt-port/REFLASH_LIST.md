@@ -22,6 +22,8 @@ Status: **LIVE-FIX** = already changed by hand on the running router (lost if th
 | A11 | Auto best frequency (owner: "optional: normal or auto find the best and lock"): `suncomm-freqfinder` tests no-lock + each known 5G frequency as main carrier (other bands kept for CA), ~30 MB each, keeps the fastest as Prefer (default) or Lock only if ≥10 % better than no lock, else clears the lists; skips when busy (>4 Mbit/s) or while a safety check runs; Stop puts the old setting back. Mode Normal (default) / Auto (daily or Sundays, hour); started by suncomm-modemmon `finder_tick`; rpcd finder_get/set/run/stop; uci `suncomm_monitor.finder` (created on first Save) | /usr/sbin/suncomm-freqfinder, suncomm-modemmon (md5 97d1dedf), rpcd/modem-diag (c5c3834e), modem_cell.js (05453efd), acl (b94c60ad) | hardware/12-luci-modem-diag | 2026-12-13 (installed; finder md5 46dd7713 live, tree 59b8ba53 = +10 % rule, not yet copied: router offline) |
 | A12 | **Live image replaced by the clean public image** (rc1 candidate b, sysupgrade sha256 c1b0aba4…, build 2026-12-13 13:44) with `sysupgrade` keep-settings = F7 rehearsal PASS. All earlier A-items are now inside the image (A6 themes too); settings kept from the overlay. Before-copies on PC: recon/f7_update/ (settings backup, overlay copy, mtd md5 before/after) | whole slot A | hardware/ (commit 6f080c8) | 2026-12-13 21:46 |
 
+- **A13 (2026-12-14 07:22–07:55) installer rehearsal:** switch to Suncomm → `suncomm_install_openwrt.py --install --settings` → uninstall → reinstall from the as-bought state with settings. PASS; router back on the same public image with all settings; flash outside the firmware slots unchanged.
+
 ## B. Issues found, to fix or check
 
 | # | Issue | Status | Fix idea |

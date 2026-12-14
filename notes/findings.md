@@ -1607,3 +1607,12 @@ Remote round web5 (Tailscale): the router tested its own page through its web se
 - Bug found by the tests: backup-log check accepted "MISMATCH" (ends with "MATCH"); fixed (last word must be MATCH).
 - Test: `python installer/test_installer.py <release> <mtd11 backup>` = real installer code against a COPY of the Suncomm 3.4.2 rootfs in an armv7 container with a fake flash: **20/20 PASS** (install, typed-word confirm, other router's backup, MISMATCH backup, slot A running, other version, other U-Boot, bad blocks, read-back differs, ubiformat error, changed settings, damaged download, already OpenWrt, uninstall from OpenWrt, from Suncomm with a used block, twice).
 - Open: live rehearsal on the owner's router (needs her yes: settings backup → switch to Suncomm → installer → restore settings; then uninstall/reinstall). Known limit: the Suncomm-side "Start OpenWrt" button checks a kernel fingerprint recorded at install, which goes stale after a sysupgrade (enhancements).
+
+## 2026-12-14 07:22–07:55 — installer live rehearsal PASS (owner: "Proceed"), all over Tailscale
+- Before: OpenWrt settings backup (sysupgrade -b, 68 entries incl. Tailscale state) → recon/install_rehearsal/settings_before.tgz; md5 of all 18 flash areas.
+- `suncomm-switch stock` → Suncomm up 07:29 (Tailscale on stock works). Installer check-only: ready; it recognised the used install block (fb_fell=yes) by its fb_owrt line.
+- Install with `--settings`: ubiformat + kernel read-back OK, settings archive into the new rootfs_data (stock 4.4 mount, compr=lzo) read back OK, env written + read back, restart → OpenWrt answered over Tailscale after 77 s, fb_count 0. Restore worked: OpenWrt 6.18 mounted the 4.4-made UBIFS ("media format w4/r0", "overlay filesystem has not been fully initialized yet" = the normal first-start path), hostname/Tailscale/marker/frequency preference back; selftest 21/3/0.
+- Uninstall from OpenWrt: switch → Suncomm (6.5 min incl. waiting) → the backup's APPSBLENV block written back, read-back OK (fcd6bcb5 = as bought).
+- Reinstall from the as-bought state with `--settings` (the new-owner path): OpenWrt in 88 s, start confirmed, selftest 21/3/0, data OK, preference kept.
+- Flash outside the two firmware slots identical to before (incl. APPSBLENV fcc59cae after bootok). mtd2 (Suncomm slot B) changed only because Suncomm ran (its own overlay writes).
+- Fixed after the run: paramiko printed a traceback while the router restarted (logger silenced); step numbers [2]/[3] in order. PC test still 24/24.

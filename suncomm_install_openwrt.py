@@ -22,7 +22,7 @@ What --uninstall does: if OpenWrt runs, it first starts Suncomm (System -> Firmw
 then, on Suncomm, it writes back YOUR backup's start-up settings block. OpenWrt stays unused in the spare slot
 (a later Suncomm update overwrites it).
 """
-import binascii, getpass, glob, hashlib, io, os, re, socket, struct, subprocess, sys, tarfile, time
+import binascii, getpass, glob, hashlib, io, logging, os, re, socket, struct, subprocess, sys, tarfile, time
 
 try:
     import paramiko
@@ -30,6 +30,7 @@ except ImportError:
     subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--user', '-q', 'paramiko<4'])
     import paramiko
 
+logging.getLogger('paramiko').setLevel(logging.CRITICAL)   # no tracebacks while the router restarts
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import suncomm_config  # noqa: E402
@@ -186,7 +187,7 @@ def check_release(folder):
 
 
 def find_backup(given, router_md5):
-    say('[2] Your full backup (Part 4 of the guide)')
+    say('[3] Your full backup (Part 4 of the guide)')
     cands = [given] if given else sorted(glob.glob(os.path.join(HERE, 'recon', 'suncomm_recon_*', 'mtd_backup')), reverse=True)
     for d in cands:
         log = os.path.join(d, 'backup_log.txt')
@@ -203,7 +204,7 @@ def find_backup(given, router_md5):
 
 
 def check_suncomm(r, f):
-    say('[3] Router')
+    say('[2] Router')
     _, out = r.run('sh /tmp/suncomm_install.sh check', 300)
     i = kv(out)
     say(f"    Suncomm {i.get('revision')} (kernel {i.get('kernel')}), board {i.get('board')}, running from mtd{i.get('running_mtd')}")
